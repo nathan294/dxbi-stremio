@@ -37,7 +37,7 @@ for (const name of ["settings", "viewers", "whoIsWatching", "homeLayout", "episo
 assert.match(plugin, /window\.__dxbi = api/, "the api is window.__dxbi");
 // the phone app's own entry (Home's billboard and rows as data), and what it builds on
 const phone = block(api, "    phone: {");
-for (const name of ["billboard", "myList", "forYou", "airing", "layout", "viewers", "reviews", "streams", "play", "langUse", "langOpen", "langView", "langDone"]) {
+for (const name of ["billboard", "myList", "forYou", "airing", "layout", "viewers", "score", "reviews", "streams", "play", "langUse", "langOpen", "langView", "langDone"]) {
   assert.match(phone, new RegExp(`\\n\\s+(async\\s+)?${name}\\(`), `api.phone.${name}`);
 }
 assert.match(phone, /async streams\(field = "meta_details"\)/, "phone streams can read a separate Stremio detail model");

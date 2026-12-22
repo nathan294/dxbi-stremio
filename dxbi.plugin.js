@@ -18570,6 +18570,21 @@
         const { order, hidden, names } = homeLayout.data();
         return { order, hidden, names };
       },
+      // The rating on a title's poster, as on the TV's: null for none (switched off, unknown, or already
+      // printed on the artwork)
+      async score(type, id, poster) {
+        if (!settings.ratings || RATED_POSTER.test(poster || "")) return null;
+        // An addon's own ids (tmdb:…) are only rated in its catalog, which may have loaded since the last look
+        if (!isImdb(id) && !animeScore.parse(id)) {
+          await coreMeta.refresh();
+          if (!coreMeta.get(type, id)) {
+            await new Promise((r) => setTimeout(r, Math.max(0, coreMeta.at + 4000 - Date.now())));
+            await coreMeta.refresh();
+          }
+        }
+        const score = scoreOf(coreMeta.get(type, id)) || scoreOf(await getInfo(type, id, null, true));
+        return score && settings.ratings ? { label: score.label, value: score.value.toFixed(1) } : null;
+      },
       // A title's scores (MDBList with a key, else Wikidata), what critics said (Wikipedia) and audience
       // reviews (TMDB, with a key): what the Reviews sheet shows
       async reviews(type, id) {

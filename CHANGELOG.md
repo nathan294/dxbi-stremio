@@ -4,6 +4,7 @@
 
 - **Streams are searched once.** The streams found for a film or episode are kept for ten minutes: go back by mistake and open it again, and the voices and subtitles panel is filled in at once. Play then starts the very release the panel showed, and Download uses the same list, instead of both searching a second time. If a link has gone in the meantime, the addons are asked again.
 - **The same words everywhere.** "Finding the best stream…", "Finding streams…" and "Looking for streams…" are now all "Looking for streams…".
+- **Android phones: ratings on posters.** Home, Discover, Search and Library show the small IMDb rating the TV already had, from your addons' data (Cinemeta fills any gaps). Anime gets its Kitsu or AniList score, and posters that already print a rating are left alone. Settings → Ratings on posters switches it off.
 
 ## 2.39.0
 

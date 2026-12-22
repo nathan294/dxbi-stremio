@@ -82,6 +82,7 @@ import com.notdxbi.dxbi.tv.phone.ui.DxTheme
 import com.notdxbi.dxbi.tv.phone.ui.HomeScreen
 import com.notdxbi.dxbi.tv.phone.ui.LibraryScreen
 import com.notdxbi.dxbi.tv.phone.ui.LocalBarSpace
+import com.notdxbi.dxbi.tv.phone.ui.LocalStremio
 import com.notdxbi.dxbi.tv.phone.ui.Logo
 import com.notdxbi.dxbi.tv.phone.ui.PlaybackSettingsScreen
 import com.notdxbi.dxbi.tv.phone.ui.ProfileScreen
@@ -226,7 +227,7 @@ private fun Screens(stremio: Stremio) {
     if (tab != null && sideways) TabRail(tabs, tab) { nav.switchTo(it) }
     Box(Modifier.weight(1f).fillMaxHeight()) {
         val bottom = barBottom()
-        CompositionLocalProvider(LocalBarSpace provides if (tab != null && !sideways) BarSpace + bottom else 0.dp) {
+        CompositionLocalProvider(LocalBarSpace provides if (tab != null && !sideways) BarSpace + bottom else 0.dp, LocalStremio provides stremio) {
             NavHost(
                 nav,
                 startDestination = Tab.Home.route,

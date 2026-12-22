@@ -33,7 +33,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +53,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.notdxbi.dxbi.tv.phone.Stremio
 import com.notdxbi.dxbi.tv.phone.Title
+import kotlinx.coroutines.delay
 
 val Gutter = 16.dp
 
@@ -101,9 +106,7 @@ fun Art(url: String?, name: String, modifier: Modifier, shape: RoundedCornerShap
 @Composable
 fun PosterCard(title: Title, width: Dp = PosterWidth, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Art(
-        title.art,
-        title.name,
+    Box(
         Modifier
             .width(width)
             .aspectRatio(2f / 3f)
@@ -111,7 +114,45 @@ fun PosterCard(title: Title, width: Dp = PosterWidth, onLongClick: (() -> Unit)?
                 onClick = onClick,
                 onLongClick = onLongClick?.let { { haptics.performHapticFeedback(HapticFeedbackType.LongPress); it() } },
             ),
-    )
+    ) {
+        Art(title.art, title.name, Modifier.fillMaxSize())
+        ScoreBadge(title, Modifier.align(Alignment.TopStart))
+    }
+}
+
+/** Where the posters get their ratings from */
+val LocalStremio = staticCompositionLocalOf<Stremio?> { null }
+
+/** The small rating in a poster's corner, as on the TV (dx.bi's Ratings on posters); nothing while there's none */
+@Composable
+fun ScoreBadge(title: Title, modifier: Modifier = Modifier) {
+    val stremio = LocalStremio.current ?: return
+    val turn by stremio.scoresTurn.collectAsState()
+    val score by produceState(stremio.knownScore(title), title.type, title.id, turn) {
+        value = stremio.knownScore(title)
+        if (value == null) {
+            delay(150) // (flung past: not worth asking for)
+            value = stremio.score(title)
+        }
+    }
+    val s = score ?: return
+    Row(
+        modifier.padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.72f)).padding(start = 3.dp, end = 5.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // (an anime score gets its own colour, so it never reads as IMDb's)
+        val imdb = s.label == "IMDb"
+        Text(
+            s.label,
+            color = if (imdb) Color.Black else Color.White,
+            fontWeight = FontWeight.Black,
+            fontSize = 8.sp,
+            lineHeight = 10.sp,
+            modifier = Modifier.clip(RoundedCornerShape(2.dp)).background(if (imdb) Dx.Imdb else Color(0xFF3DB4F2)).padding(horizontal = 3.dp, vertical = 1.dp),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(s.value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 13.sp)
+    }
 }
 
 @Composable
