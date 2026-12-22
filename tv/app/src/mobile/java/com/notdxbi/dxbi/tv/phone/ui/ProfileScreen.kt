@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.notdxbi.dxbi.tv.phone.Airing
+import com.notdxbi.dxbi.tv.phone.Continue
 import com.notdxbi.dxbi.tv.phone.Load
 import com.notdxbi.dxbi.tv.phone.Stremio
 import com.notdxbi.dxbi.tv.phone.Title
@@ -118,7 +120,7 @@ fun ProfileScreen(
         // Who's watching: each viewer has their own library, progress and stats (as on the desktop and TV)
         if (viewers.isNotEmpty()) item { WhoIsWatching(stremio, viewers, viewer) }
         if (continueWatching.isNotEmpty()) item {
-            PosterRow("Continue Watching", continueWatching.map { it.title }, onOpen = onOpen)
+            ContinuePosters(continueWatching, onOpen)
         }
         // (an empty My List was a heading over a blank gap: it shows once something's in it)
         val listed = myList.flatMap { it.items }
@@ -135,6 +137,35 @@ fun ProfileScreen(
                 // (signing out of a guest session goes back to the sign-in screen)
                 if (account?.signedIn == true) Line(Icons.AutoMirrored.Filled.ExitToApp, "Sign out", account?.email) { stremio.signOut() }
                 else Line(Icons.AutoMirrored.Filled.ExitToApp, "Sign in", "Your library, progress and addons on every device") { stremio.signOut() }
+            }
+        }
+    }
+}
+
+/** Continue Watching as posters, each with the episode they're on and how far into it (or the film) they got */
+@Composable
+private fun ContinuePosters(items: List<Continue>, onOpen: (Title) -> Unit) {
+    Column(Modifier.padding(bottom = 26.dp)) {
+        RowHeader("Continue Watching")
+        LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(PosterGap)) {
+            items(items, key = { "${it.title.type}:${it.title.id}" }) { c ->
+                Box {
+                    PosterCard(c.title) { onOpen(c.title) }
+                    Box(Modifier.matchParentSize().clip(PosterShape)) {
+                        c.episode?.let {
+                            Text(
+                                it,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f)))).padding(start = 8.dp, end = 8.dp, top = 28.dp, bottom = 10.dp),
+                            )
+                        }
+                        // (an episode not started yet has no bar: Stremio puts it a millisecond in)
+                        if (c.progress >= 0.005f) ProgressLine(c.progress, Modifier.align(Alignment.BottomStart).fillMaxWidth())
+                    }
+                }
             }
         }
     }

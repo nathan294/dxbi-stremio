@@ -116,9 +116,15 @@ console.log("PASS devices merge to the newest place per title");
 // The card's progress bar and links follow this viewer's own episode
 const cards = device(["main", "vmum"], "main", { tt9: ["main", "vmum"] });
 cards.store.set("progress:main", { tt9: { v: "tt9:1:2", t: 600, d: 3000, at: 5 } });
-const card = { _id: "tt9", progress: 0.9, state: { timeOffset: 2700, duration: 3000, video_id: "tt9:1:5" }, deepLinks: { player: "#/player/abc", metaDetailsStreams: "#/detail/series/tt9/tt9%3A1%3A5", metaDetailsVideos: "#/detail/series/tt9" } };
+const card = { _id: "tt9", progress: 90, state: { timeOffset: 2700, duration: 3000, video_id: "tt9:1:5" }, deepLinks: { player: "#/player/abc", metaDetailsStreams: "#/detail/series/tt9/tt9%3A1%3A5", metaDetailsVideos: "#/detail/series/tt9" } };
 cards.progress.apply(card);
-assert.equal(card.progress, 0.2, "the bar shows this viewer's place");
+assert.equal(card.progress, 20, "the bar shows this viewer's place, as the percentage Stremio uses");
 assert.equal(card.deepLinks.player, null, "no jumping into the other viewer's episode");
 assert.equal(card.deepLinks.metaDetailsStreams, "#/detail/series/tt9/tt9%3A1%3A2", "opens this viewer's episode");
+// Continue Watching on Home: Stremio only gives the episode there, as videoId
+const small = { _id: "tt9", progress: 90, state: { videoId: "tt9:1:5" }, deepLinks: { player: "#/player/abc", metaDetailsStreams: "#/detail/series/tt9/tt9%3A1%3A5" } };
+cards.progress.apply(small);
+assert.equal(small.state.videoId, "tt9:1:2", "Home's card names this viewer's episode");
+assert.equal(small.progress, 20);
+assert.equal(small.deepLinks.metaDetailsStreams, "#/detail/series/tt9/tt9%3A1%3A2");
 console.log("PASS the card's bar and links are this viewer's");

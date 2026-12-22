@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.39.3
+
+- **Android phones: see where you stopped, on Profile.** Continue Watching there now shows how far you got in each film or episode, and which episode of a series you're on.
+- **Trying something for a moment no longer adds it to Continue Watching**, on phones and TVs. A film or series you haven't started goes on the list once it has played for two minutes (skipping ahead doesn't count). Leave before that and its place isn't kept. Anything already on the list keeps its place from the first second, as before.
+- **Your own bar on shared titles.** With several viewers, a title two of them watch showed an almost empty progress bar in Continue Watching, and could show the other viewer's episode. Both are now the viewer's own.
+
 ## 2.39.2
 
 - **Phones: no more rows that never load on Home.** Rows from an addon added while the app was open, and rows past the 30th, stayed grey placeholders for good (they worked in Discover). They now load by themselves, a few at a time.

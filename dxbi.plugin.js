@@ -10770,10 +10770,13 @@
       const r = this.get(item._id);
       if (!r) return false;
       if (this.finished(r)) return true;
-      const was = item.state.video_id;
+      // (Continue Watching on Home has just the episode in its state, as videoId)
+      const was = item.state.video_id || item.state.videoId;
+      const camel = "videoId" in item.state;
       item.state = { ...item.state, timeOffset: r.t, duration: r.d || item.state.duration, video_id: r.v, lastWatched: new Date(r.at).toISOString() };
-      // the progress bar Stremio worked out, and links to the episode the other viewer is on
-      if (typeof item.progress === "number" && item.state.duration > 0) item.progress = Math.min(1, r.t / item.state.duration);
+      if (camel) item.state.videoId = r.v;
+      // the progress bar Stremio worked out (a percentage), and links to the episode the other viewer is on
+      if (typeof item.progress === "number" && item.state.duration > 0) item.progress = Math.min(100, (r.t / item.state.duration) * 100);
       const links = item.deepLinks;
       if (links && typeof links === "object" && was && r.v && was !== r.v) {
         const out = { ...links };

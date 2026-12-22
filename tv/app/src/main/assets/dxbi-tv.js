@@ -790,6 +790,8 @@
     // (where the end credits start, in seconds: stopped past there counts as finished)
     const credits = (skips || []).find((s) => s && s.type === "credits");
     handoff = { hash, videoId, started: Date.now(), creditsAt: credits && credits.start > 0 ? credits.start : 0 };
+    // (already in Continue Watching: its place is kept from the first second, as ever)
+    if (!(lib && lib.timeOffset > 0)) handoff.trial = new Trial(resumeMs);
     tv.partyVideo = new NativeVideo();
     partySeen = "";
     note(`playing in dx.bi's player: ${describeStream(stream, url, torrent, headers)}`);
@@ -892,6 +894,32 @@
     native.control({ cmd: "party", on: !!info, code: info ? info.code : "", people: info ? info.people : [] });
   }, 1000);
 
+  // Something opened just to try it stays out of Continue Watching: Stremio adds a title at its first
+  // progress report, so a title that isn't there yet has its reports held back until it has played for
+  // two minutes (time spent watching: skipping ahead doesn't count, nor does a pause)
+  const TRIAL_MS = 120000;
+  class Trial {
+    constructor(startMs) {
+      Object.assign(this, { watched: 0, at: Date.now(), time: startMs, playing: false, first: null });
+    }
+    // Another report; true once it has been watched long enough
+    report(timeMs, durationMs, paused) {
+      const gap = Date.now() - this.at;
+      // Reports come every few seconds. After a longer silence (another app is playing it, the page was
+      // asleep) it's how far the video got, and never more than the time that went by
+      if (gap >= 15000) this.watched += Math.min(gap, Math.max(0, timeMs - this.time));
+      else if (this.playing) this.watched += gap;
+      if (!this.first && timeMs > 0) this.first = [timeMs, durationMs, paused];
+      Object.assign(this, { at: Date.now(), time: timeMs, playing: !paused });
+      return this.watched >= TRIAL_MS;
+    }
+  }
+
+  function tellProgress(timeMs, durationMs, paused) {
+    dispatch({ action: "Player", args: { action: "TimeChanged", args: { time: Math.max(0, Math.round(timeMs)), duration: Math.max(0, Math.round(durationMs)), device: "dxbi-tv" } } });
+    dispatch({ action: "Player", args: { action: "PausedChanged", args: { paused: !!paused } } });
+  }
+
   // The native player reports where it is every few seconds, and once more when it closes.
   // The phone apps: Watch stats count the time between reports while it plays (a long gap, asleep
   // or stalled, doesn't)
@@ -903,8 +931,14 @@
     if (window.__dxbiEngine && !paused && playingSince && now - playingSince < 15000 && dx && dx.statsPlayed) dx.statsPlayed((now - playingSince) / 1000);
     playingSince = paused ? 0 : now;
     silenceWebPlayer();
-    dispatch({ action: "Player", args: { action: "TimeChanged", args: { time: Math.max(0, Math.round(timeMs)), duration: Math.max(0, Math.round(durationMs)), device: "dxbi-tv" } } });
-    dispatch({ action: "Player", args: { action: "PausedChanged", args: { paused: !!paused } } });
+    const trial = handoff.trial;
+    if (trial) {
+      if (!trial.report(timeMs, durationMs, paused) && !handoff.finished) return;
+      handoff.trial = null;
+      // (where it started first: Stremio counts what's been watched, for its 70% rule, from there)
+      if (trial.first) tellProgress(...trial.first);
+    }
+    tellProgress(timeMs, durationMs, paused);
   };
 
   // The title's own colour for the player's seek bar when dx.bi has one quickly, else the accent
@@ -958,12 +992,15 @@
   async function closeHandoff(timeMs, durationMs, ended, error, next) {
     tv.partyVideo = null;
     if (handoff && /^#\/player\//.test(location.hash)) {
+      // (to its end, or past the end credits: that counts however short it was)
+      const finished = ended || (durationMs > 0 && timeMs >= durationMs * 0.9) || (handoff.creditsAt > 0 && timeMs >= handoff.creditsAt * 1000);
+      handoff.finished = finished;
       if (timeMs > 0) tv.onProgress(timeMs, durationMs, true);
+      if (handoff.trial) note(`watched for ${Math.round(handoff.trial.watched / 1000)} s: not added to Continue Watching`);
       if (ended) dispatch({ action: "Player", args: { action: "Ended" } });
       // The phone apps: finished (played to the end, or closed past the end credits) is marked
       // watched, as Mark as watched does. Stremio only marks a video it saw 70% of playing, so one
       // with its intro skipped, or closed in the credits, moved Continue Watching on without it
-      const finished = ended || (durationMs > 0 && timeMs >= durationMs * 0.9) || (handoff.creditsAt > 0 && timeMs >= handoff.creditsAt * 1000);
       const phone = !!window.__dxbiEngine;
       const videoId = handoff.videoId;
       if (phone && finished) {
@@ -1023,6 +1060,7 @@
     if (!target) return;
     const { info, closed } = target;
     resuming = true;
+    // (how long it had played is gone with the old page: no Trial, so nobody's place is lost)
     handoff = { hash: info.hash, videoId: info.videoId || null, started: Date.now(), resumed: true };
     if (location.hash !== info.hash) location.hash = info.hash;
     // Stremio needs a moment to load the player screen before it takes progress

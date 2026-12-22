@@ -86,6 +86,22 @@ data class Row(val index: Int, val key: String, val name: String, val type: Stri
 }
 
 data class Continue(val title: Title, val progress: Float, val videoId: String?, val newEpisodes: Int) {
+    /** The episode they're on, "S1 E3" ("E3" where the ids have no season, as Kitsu's); null for a film */
+    val episode: String? get() {
+        val id = videoId?.takeIf { title.type != "movie" } ?: return null
+        val numbers = when {
+            id.startsWith("${title.id}:") -> id.removePrefix("${title.id}:")
+            // (an addon with ids of its own for the show, and IMDb's for its episodes)
+            id.startsWith("tt") -> id.substringAfter(':', "")
+            else -> return null
+        }.split(":").map { it.toIntOrNull() ?: return null }
+        return when (numbers.size) {
+            1 -> "E${numbers[0]}"
+            2 -> "S${numbers[0]} E${numbers[1]}"
+            else -> null
+        }
+    }
+
     companion object {
         fun list(state: JSONObject?) = state?.optJSONArray("items").objects().map { o ->
             Continue(Title.from(o), (o.optDouble("progress", 0.0) / 100.0).toFloat().coerceIn(0f, 1f), o.text("videoId"), o.optInt("notifications"))

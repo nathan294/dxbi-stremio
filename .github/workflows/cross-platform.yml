@@ -56,6 +56,7 @@ jobs:
           node tools/viewer-merge-test.mjs
           node tools/viewer-claim-test.mjs
           node tools/viewer-progress-test.mjs
+          node tools/continue-threshold-test.mjs
           node tools/sync-older-service-test.mjs
           node tools/profile-sync/test.mjs
 
