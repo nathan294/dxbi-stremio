@@ -73,6 +73,7 @@ jobs:
           echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/dxbi-tv.jks"
 
       - name: Build
+        shell: bash
         working-directory: tv
         env:
           DXBI_TV_KEYSTORE: ${{ runner.temp }}/dxbi-tv.jks
@@ -80,7 +81,15 @@ jobs:
           DXBI_TV_KEY_ALIAS: dxbi-tv
           DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
         run: |
-          ./gradlew testMobileReleaseUnitTest assembleTvRelease assembleMobileRelease --no-daemon
+          # (Maven Central turns busy GitHub machines away for a while, "429 Too Many Requests": what was
+          # fetched is kept, so trying again gets the rest. Any other failure stops here)
+          for try in 1 2 3 4; do
+            code=0
+            ./gradlew testMobileReleaseUnitTest assembleTvRelease assembleMobileRelease --no-daemon 2>&1 | tee build.log || code=$?
+            [ $code -eq 0 ] && break
+            if [ $try -eq 4 ] || ! grep -q "Too Many Requests" build.log; then exit $code; fi
+            echo "Maven Central is busy: trying again in $((try * 60)) s"; sleep $((try * 60))
+          done
           cp app/build/outputs/apk/tv/release/app-tv-release.apk ../dxbi-tv.apk
           cp app/build/outputs/apk/mobile/release/app-mobile-release.apk ../dxbi-mobile.apk
 
