@@ -15847,21 +15847,47 @@
 
     // The page's streams, read: { items, settled }, or null while it still shows another video's
     async read(video) {
-      const state = await core().getState("meta_details").catch(() => null);
-      const path = state && state.selected && state.selected.streamPath;
-      if (!path || path.id !== video.videoId) return null;
-      const groups = Array.isArray(state.streams) ? state.streams : [];
-      const ready = groups.flatMap((g) => (g && g.content && g.content.type === "Ready" && Array.isArray(g.content.content) ? g.content.content : []))
-        .filter((st) => st && st.deepLinks && st.deepLinks.player && !st.externalUrl && !st.ytId);
-      return {
-        items: ready.map((st) => ({
+      return this.gather(video, await core().getState("meta_details").catch(() => null));
+    },
+
+    // A title's streams once found, for ten minutes: opened again (after a Back by mistake), it has
+    // them at once, without waiting for the addons a second time. Kept by the addons that were asked,
+    // so installing or removing one asks again
+    KEEP: 10 * 60 * 1000,
+    kept: new Map(),
+
+    // What read() gives, from a page's state
+    async gather(video, state) {
+      const sel = state && state.selected;
+      const shown = !!(sel && sel.streamPath && sel.streamPath.id === video.videoId);
+      const groups = shown && Array.isArray(state.streams) ? state.streams : [];
+      const items = groups.flatMap((g) => (g && g.content && g.content.type === "Ready" && Array.isArray(g.content.content)
+        ? g.content.content.map((st) => ({ st, addon: g.addon || null })) : []))
+        // (not links to another page, an addon's "see this title" entries: the player can't play them)
+        .filter(({ st }) => st && st.deepLinks && st.deepLinks.player && !st.ytId && (st.url || st.infoHash || !st.externalUrl))
+        .map(({ st, addon }) => ({
           st,
+          addon,
           torrent: !!st.infoHash && !st.url,
           hint: watchParty.streamHints(st),
           d: describeStream(String(st.name || ""), `${st.name || ""}\n${st.description || st.title || ""}`),
-        })),
-        settled: groups.length > 0 && !groups.some((g) => g && g.content && g.content.type === "Loading"),
-      };
+        }));
+      const settled = groups.length > 0 && !groups.some((g) => g && g.content && g.content.type === "Loading");
+      const page = shown ? { items, settled } : null;
+
+      const addons = await downloads.addonsFor("stream", video.type, video.videoId);
+      const key = [video.type, video.videoId, ...addons.map((x) => x.transportUrl)].join("\n");
+      let kept = this.kept.get(key) || null;
+      // (the links lead back to the title they were found on)
+      if (kept && (Date.now() - kept.at > this.KEEP || (video.id && kept.id !== video.id))) kept = null;
+      // Still arriving, or none this time: the ones kept, when they're more
+      if (kept && !(settled && items.length) && (kept.settled || kept.items.length > items.length)) return { items: kept.items, settled: kept.settled };
+      if (items.length) {
+        this.kept.delete(key);
+        this.kept.set(key, { ...page, id: (sel.metaPath && sel.metaPath.id) || video.id, at: Date.now() });
+        if (this.kept.size > 12) this.kept.delete(this.kept.keys().next().value);
+      }
+      return page;
     },
 
     async serverUp() {
@@ -15887,8 +15913,8 @@
     // Waits for this video's streams and picks one: { item, items }, or null. since: when the wait began
     async find(video, live, memory, options, since = Date.now(), ms = 15000) {
       const started = Date.now();
-      while (live() && Date.now() - started < ms) {
-        await new Promise((r) => setTimeout(r, 300));
+      for (let first = true; live() && Date.now() - started < ms; first = false) {
+        if (!first) await new Promise((r) => setTimeout(r, 300));
         if (!live()) return null;
         const page = await this.read(video);
         if (!page) continue;
@@ -15903,6 +15929,13 @@
         if (settled) return null;
       }
       return null;
+    },
+
+    // The release a panel led to (playSheet.session's found()), with the next best behind it
+    take(found) {
+      if (!found) return null;
+      this.spares = streamChoice.spares(found.items, found.item, found.options);
+      return found.item;
     },
 
     // The next episode for the TV and phone apps' player, picked like the first (see openNext).
@@ -15931,18 +15964,26 @@
       const live = () => this.token === token && location.hash === hash;
       const memory = this.memory(video.id);
       const options = await this.options();
-      this.status("Finding the best stream…");
+      this.status("Looking for streams…");
       const opened = Date.now();
+      let picked = null;
       if (ask || playLang.mustAsk(video.type, video.id)) {
-        const answer = await playSheet.open({ verb: "Play", ...(await playSheet.names(video)), ...video, load: () => this.read(video), live, options, memory });
+        const panel = playSheet.open({ verb: "Play", ...(await playSheet.names(video)), ...video, load: () => this.read(video), live, options, memory });
+        this.status(""); // (the panel says so itself)
+        const answer = await panel;
         if (!live()) return;
-        if (!answer) { this.token = null; this.status(""); return; }
+        if (!answer) { this.token = null; return; }
         playLang.remember(video.id, answer);
+        // The release the panel showed: nothing more to look for
+        picked = this.take(answer.found);
       }
-      options.want = await playLang.wanted(video.type, video.id);
-      if (!live()) return;
-      const picked = await this.find(video, live, memory, options, opened);
-      if (!live()) return;
+      if (!picked) {
+        this.status("Looking for streams…");
+        options.want = await playLang.wanted(video.type, video.id);
+        if (!live()) return;
+        picked = await this.find(video, live, memory, options, opened);
+        if (!live()) return;
+      }
       this.token = null;
       this.status("");
       if (!picked) {
@@ -15976,6 +16017,7 @@
 
     // The next stream after one that wouldn't play. Returns its label, or "" when there's none left.
     next() {
+      this.kept.clear(); // (a link that's gone: the addons are asked again)
       const item = this.spares.shift();
       if (!item) return "";
       this.play(item);
@@ -16315,7 +16357,7 @@
       const addons = await downloads.addonsFor("subtitles", path.type, path.id);
       await Promise.all(addons.map(async (addon) => {
         const url = metadataSource.url(addon, "subtitles", path.type, path.id);
-        const data = url ? await downloads.fetchJson(url, 6000).catch(() => null) : null;
+        const data = url ? await downloads.addonJson(url, 6000).catch(() => null) : null;
         for (const x of (data && Array.isArray(data.subtitles) && data.subtitles) || []) {
           const name = x && (x.movieReleaseName || x.subtitleFileName || x.title);
           if (!name) continue;
@@ -16345,7 +16387,7 @@
       const addons = await downloads.addonsFor("subtitles", type, videoId);
       await Promise.all(addons.map(async (addon) => {
         const url = metadataSource.url(addon, "subtitles", type, videoId);
-        const data = url ? await downloads.fetchJson(url, 10000).catch(() => null) : null;
+        const data = url ? await downloads.addonJson(url, 10000).catch(() => null) : null;
         for (const x of (data && Array.isArray(data.subtitles) && data.subtitles) || []) {
           const code = x && trackChoice.code(x.lang);
           if (code) found.set(code, (found.get(code) || 0) + 1);
@@ -16361,6 +16403,7 @@
       const st = { items: [], settled: false, original: null, addon: new Map(), addonDone: false, more: false, audio: last ? last.audio : "vo", subs: last ? last.subs : undefined, quality, touched: !!last };
       const opened = Date.now();
       let busy = false;
+      let found = null;
       return {
         start() {
           playLang.originalSoon(type, id).then((o) => { st.original = o; changed(); });
@@ -16415,6 +16458,7 @@
 
           const want = { original, audio: st.audio, subs: st.subs };
           const choice = st.quality ? downloads.pick(st.items, st.quality, torrents, want) : (streamChoice.choose(st.items, memory, { ...options, torrents, want }) || {}).item;
+          found = choice ? { item: choice, items: st.items, options: { ...options, torrents, want } } : null;
           const voName = original[0] ? `${playLang.name(original[0])} (VO)` : "Original (VO)";
           return {
             audio: audio.map(([code, v]) => ({ value: code, label: code === "vo" ? voName : playLang.name(code), note: (v.res && QUALITY_LABEL[v.res]) || "", on: code === st.audio })),
@@ -16427,10 +16471,12 @@
           };
         },
         answer: () => ({ audio: st.audio, subs: st.subs || null, quality: st.quality }),
+        // The release view() showed last: { item, items, options }, or null
+        found: () => found,
       };
     },
 
-    // live(): is the page still there? Resolves to { audio, subs, quality, always }, or null
+    // live(): is the page still there? Resolves to { audio, subs, quality, always, found }, or null
     open({ verb, title, detail, live = () => true, canChoose = false, ...about }) {
       ensureExtrasStyle();
       this.ensureStyle();
@@ -16485,7 +16531,7 @@
           const act = e.target.closest("[data-act]");
           if (e.target === el || (act && act.dataset.act === "close")) return close(null);
           if (act && act.dataset.act === "choose") return close({ quality: "choose" });
-          if (act && act.dataset.act === "go") return close({ ...session.answer(), always: !!(el.querySelector(".dxa-always input") || {}).checked });
+          if (act && act.dataset.act === "go") return close({ ...session.answer(), found: session.found(), always: !!(el.querySelector(".dxa-always input") || {}).checked });
           const c = e.target.closest(".dxa-chip");
           if (!c) return;
           session.pick(c.dataset.row, c.dataset.val);
@@ -17347,12 +17393,32 @@
       return r.json();
     },
 
-    async streams(type, videoId) {
+    // An addon's answer, kept as long as quickPlay.kept: the panel, what it starts and the player all
+    // ask for the same ones. fresh: ask again
+    answers: new Map(),
+    addonJson(url, ms = 20000, fresh = false) {
+      let entry = this.answers.get(url);
+      if (!entry || fresh || Date.now() - entry.at > quickPlay.KEEP) {
+        entry = { at: Date.now(), promise: this.fetchJson(url) };
+        const drop = () => { if (this.answers.get(url) === entry) this.answers.delete(url); };
+        // (nothing found isn't kept: it may come later)
+        entry.promise.then((data) => { if (!Object.values(data || {}).some((v) => Array.isArray(v) && v.length)) drop(); }, drop);
+        this.answers.delete(url);
+        this.answers.set(url, entry);
+        if (this.answers.size > 60) this.answers.delete(this.answers.keys().next().value);
+      }
+      return Promise.race([entry.promise, new Promise((_, no) => setTimeout(no, ms, new Error("The addon didn't answer in time")))]);
+    },
+
+    async streams(type, videoId, fresh = false) {
+      // (the title's page has them already when it's open, or was a moment ago)
+      const page = fresh ? null : await quickPlay.read({ type, videoId });
+      if (page && page.settled && page.items.length) return page.items.filter((x) => !x.st.externalUrl && (x.st.url || x.st.infoHash) && !streamRows.isLink(x.d));
       const addons = await this.addonsFor("stream", type, videoId);
       const lists = await Promise.all(addons.map(async (addon) => {
         const url = metadataSource.url(addon, "stream", type, videoId);
         if (!url) return [];
-        const data = await this.fetchJson(url).catch(() => null);
+        const data = await this.addonJson(url, 20000, fresh).catch(() => null);
         return (data && Array.isArray(data.streams) ? data.streams : []).map((st) => ({ st, addon }));
       }));
       return lists.flat().filter(({ st }) => st && !st.ytId && !st.externalUrl && (st.url || st.infoHash)).map(({ st, addon }) => ({
@@ -17401,7 +17467,7 @@
       const addons = await this.addonsFor("subtitles", type, videoId);
       const lists = await Promise.all(addons.map(async (addon) => {
         const url = metadataSource.url(addon, "subtitles", type, videoId);
-        const data = url ? await this.fetchJson(url, 12000).catch(() => null) : null;
+        const data = url ? await this.addonJson(url, 12000).catch(() => null) : null;
         return data && Array.isArray(data.subtitles) ? data.subtitles : [];
       }));
       found.push(...lists.flat());
@@ -17462,15 +17528,23 @@
         if (problem) return { error: problem };
       } else {
         // the pick, or the next best when its link turns out not to be ready (up to three tries)
-        let items = await this.streams(type, videoId);
-        if (!items.length) return { error: "None of your addons has a stream for it." };
+        let items = [];
         let problem = "";
-        for (let tries = 0; tries < 3 && !item; tries++) {
-          const next = this.pick(items, quality, torrents, want);
-          if (!next) break;
-          problem = await this.check(next.st);
-          if (problem) items = items.filter((x) => x !== next);
-          else item = next;
+        const tried = new Set();
+        // (links kept from a moment ago may have gone: then once more, with the addons asked again)
+        for (const fresh of [false, true]) {
+          items = (await this.streams(type, videoId, fresh)).filter((x) => !x.st.url || !tried.has(x.st.url));
+          if (!items.length && !fresh) return { error: "None of your addons has a stream for it." };
+          for (let tries = 0; tries < 3 && !item; tries++) {
+            const next = this.pick(items, quality, torrents, want);
+            if (!next) break;
+            const wrong = await this.check(next.st);
+            if (!wrong) { item = next; break; }
+            problem = wrong;
+            tried.add(next.st.url);
+            items = items.filter((x) => x !== next);
+          }
+          if (item || !problem) break;
         }
         if (!item) return { error: problem || (want && this.pick(items, quality, torrents) ? `No ${want.audio === "vo" ? "stream with the original voices" : `${playLang.name(want.audio)} stream`} is ready to download.` : torrents ? "No stream is ready to download yet (the ones there need your debrid service to fetch them first)." : IN_TV ? "No debrid or direct stream for it: torrents can't be downloaded here." : "No debrid or direct stream for it: torrents need dx.bi's streaming server.") };
       }
@@ -17514,8 +17588,7 @@
       let added = 0;
       const problems = [];
       for (let i = 0; i < todo.length; i++) {
-        if (todo.length > 1) this.toast(`Finding streams… ${i + 1} of ${todo.length}`, 0);
-        else this.toast("Finding the stream…", 0);
+        this.toast(todo.length > 1 ? `Getting them ready… ${i + 1} of ${todo.length}` : "Getting it ready…", 0);
         const r = await this.spec(type, metaId, todo[i], quality, null, want).catch((err) => ({ error: String((err && err.message) || err) }));
         if (r.spec) {
           const res = await api.add(r.spec).catch(() => ({ ok: false, error: "The app didn't take it." }));
@@ -18278,6 +18351,8 @@
   // The last streams the phone app was shown (api.phone.streams), for api.phone.play
   let phoneStreams = null;
   let phoneSheet = null; // the languages panel it has open (api.phone.langOpen)
+  let phoneChosen = null; // the release that panel led to, until it plays
+  let phoneTurn = 0;
   const api = {
     settings,
     // (dx.bi TV and the phone apps write what their own player did here, so it's in Report a problem)
@@ -18317,10 +18392,8 @@
         const metaId = sel && sel.metaPath && sel.metaPath.id;
         const videoId = (sel && sel.streamPath && sel.streamPath.id) || metaId;
         if (!type || !metaId) return { error: "Couldn't tell which title that's for. Try again." };
-        let addon = null;
-        for (const g of (state && Array.isArray(state.streams) ? state.streams : [])) if (g && g.content && Array.isArray(g.content.content) && g.content.content.includes(item.st)) addon = g.addon;
         const want = await playLang.wanted(type, metaId);
-        const r = await downloads.spec(type, metaId, videoId, "best", { ...item, addon }, want);
+        const r = await downloads.spec(type, metaId, videoId, "best", item, want);
         return this.downloadAnswer(r, type, metaId, videoId, want);
       },
       // downloads.spec's answer in the shape the phone's player hand-off has: { stream } or { error }
@@ -18813,42 +18886,47 @@
       // Files from library addons' season packs come after them
       async streams(field = "meta_details") {
         const state = await core().getState(field).catch(() => null);
-        const groups = state && Array.isArray(state.streams) ? state.streams : [];
-        const metaId = state && state.selected && state.selected.metaPath && state.selected.metaPath.id;
-        const items = groups.flatMap((g) => (g && g.content && g.content.type === "Ready" && Array.isArray(g.content.content)
-          ? g.content.content.map((st) => ({ st, addon: (g.addon && g.addon.manifest && g.addon.manifest.name) || "" })) : []))
-          // (not links to another page, an addon's "see this title" entries: the player can't play them)
-          .filter((x) => x.st && x.st.deepLinks && x.st.deepLinks.player && !x.st.ytId && (x.st.url || x.st.infoHash || !x.st.externalUrl))
-          .map((x) => ({ ...x, torrent: !!x.st.infoHash && !x.st.url, hint: watchParty.streamHints(x.st), d: describeStream(String(x.st.name || ""), `${x.st.name || ""}\n${x.st.description || x.st.title || ""}`) }));
+        const turn = ++phoneTurn;
+        const sel = state && state.selected;
+        const metaId = sel && sel.metaPath && sel.metaPath.id;
+        const videoId = (sel && sel.streamPath && sel.streamPath.id) || null;
+        // Just chosen in the panel: that release, among the streams it was chosen from
+        const chosen = phoneChosen && phoneChosen.videoId === videoId && Date.now() - phoneChosen.at < 15000 ? phoneChosen : null;
+        const page = chosen || (metaId && videoId ? await quickPlay.gather({ type: sel.metaPath.type, id: metaId, videoId }, state) : null) || { items: [], settled: false };
+        const { items } = page;
         // (asked now, so the panel knows the original language by the time Play is pressed)
-        if (metaId && playLang.on) playLang.original(state.selected.metaPath.type, metaId);
-        const [options, library, want] = await Promise.all([
-          quickPlay.options(),
-          this.libraryStreams(state, items).catch(() => []),
-          metaId ? playLang.wanted(state.selected.metaPath.type, metaId) : null,
+        if (metaId && playLang.on) playLang.original(sel.metaPath.type, metaId);
+        const library = this.libraryStreams(state, items).catch(() => []);
+        const [options, files, want] = await Promise.all([
+          chosen ? { ...chosen.options } : quickPlay.options(),
+          // (what's already known is enough when the release to play is)
+          chosen ? Promise.race([library, new Promise((r) => setTimeout(r, 200, []))]) : library,
+          chosen ? chosen.options.want : metaId ? playLang.wanted(sel.metaPath.type, metaId) : null,
         ]);
         options.want = want;
         options.torrents = quickPlay.torrents(items, options.torrents);
-        const choice = items.length ? streamChoice.choose(items, metaId ? quickPlay.memory(metaId) : null, options) : null;
-        phoneStreams = { items, options, library, state };
+        const choice = chosen ? { item: chosen.item, how: "chosen" } : items.length ? streamChoice.choose(items, metaId ? quickPlay.memory(metaId) : null, options) : null;
+        // (an earlier, slower reading doesn't replace a later one: play() goes by its list)
+        if (turn === phoneTurn) phoneStreams = { items, options, library: files, state };
         // (settled: the title's details are in and no addon is still answering)
         const meta = state && state.metaItem && state.metaItem.content;
-        const settled = !!meta && meta.type !== "Loading" && !groups.some((g) => g && g.content && g.content.type === "Loading");
+        const loading = !page.settled && ((state && state.streams) || []).some((g) => g && g.content && g.content.type === "Loading");
+        const settled = !!meta && meta.type !== "Loading" && !loading;
         return {
           justPlay: settings.quickPlay,
           settled,
-          videoId: (state && state.selected && state.selected.streamPath && state.selected.streamPath.id) || null,
-          pick: choice ? items.indexOf(choice.item) : library.length ? items.length : -1,
-          how: choice ? choice.how : library.length ? "library" : null,
+          videoId,
+          pick: choice ? items.indexOf(choice.item) : files.length ? items.length : -1,
+          how: choice ? choice.how : files.length ? "library" : null,
           items: [...items.map((x) => ({
             play: x.st.deepLinks.player,
-            addon: x.addon,
+            addon: (x.addon && x.addon.manifest && x.addon.manifest.name) || "",
             // the file's own name: what tells two 1080p streams apart
             filename: (x.st.behaviorHints && x.st.behaviorHints.filename) || String(x.st.description || x.st.title || "").split("\n").map((l) => l.trim()).find((l) => l && !/^[👤💾⚙🔎]/u.test(l)) || "",
             label: quickPlay.label(x.d),
             torrent: x.torrent,
             ...x.d,
-          })), ...library.map(({ library: _files, ...item }) => item)],
+          })), ...files.map(({ library: _files, ...item }) => item)],
         };
       },
       // The panel Play and Download open (playSheet), drawn by the app: voices, subtitles, and the
@@ -18863,6 +18941,7 @@
         const found = quality ? downloads.streams(type, video.videoId).then((items) => ({ items, settled: true })) : null;
         const options = quality ? { torrents: await downloads.torrentsOk() } : await quickPlay.options();
         phoneSheet = playSheet.session({ ...video, quality, options, memory: quality ? null : quickPlay.memory(id), load: () => found || quickPlay.read(video) });
+        phoneSheet.videoId = video.videoId;
         phoneSheet.start();
         return this.langView();
       },
@@ -18876,6 +18955,8 @@
       langDone(id) {
         if (!phoneSheet) return null;
         const answer = phoneSheet.answer();
+        const found = answer.quality ? null : phoneSheet.found();
+        phoneChosen = found && { ...found, videoId: phoneSheet.videoId, settled: true, at: Date.now() };
         phoneSheet = null;
         playLang.remember(id, answer);
         return answer;
@@ -18885,6 +18966,7 @@
       // and Continue Watching are the show's)
       async play(index) {
         const item = phoneStreams && phoneStreams.items[index];
+        phoneChosen = null;
         if (item) {
           quickPlay.from = location.hash;
           quickPlay.spares = streamChoice.spares(phoneStreams.items, item, phoneStreams.options);

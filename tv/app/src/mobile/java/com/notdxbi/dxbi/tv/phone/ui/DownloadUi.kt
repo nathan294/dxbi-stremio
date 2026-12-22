@@ -130,7 +130,7 @@ class Downloader(private val stremio: Stremio, private val context: Context, pri
             var added = 0
             val problems = mutableListOf<String>()
             ask.videoIds.forEachIndexed { i, v ->
-                busy = if (ask.videoIds.size > 1) "Finding streams… ${i + 1} of ${ask.videoIds.size}" else "Finding the stream…"
+                busy = if (ask.videoIds.size > 1) "Getting them ready… ${i + 1} of ${ask.videoIds.size}" else "Getting it ready…"
                 stremio.downloadStream(ask.type, ask.metaId, v, quality)
                     .onSuccess { if (Downloads.add(context, it.toString(), quiet = true)) added++ }
                     .onFailure { problems += it.message ?: "Couldn't download it." }

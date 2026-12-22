@@ -135,7 +135,7 @@ fun StreamPicker(
             Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Dx.Accent, modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text(if (all.isEmpty()) "Finding streams…" else "More addons answering…", color = Dx.Muted)
+                Text(if (all.isEmpty()) "Looking for streams…" else "More addons answering…", color = Dx.Muted)
             }
         } else if (all.isEmpty()) item {
             Text("No streams found. Your addons may not have this one yet.", color = Dx.Muted, modifier = Modifier.padding(Gutter))

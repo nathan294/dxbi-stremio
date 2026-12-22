@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.39.1
+
+- **Streams are searched once.** The streams found for a film or episode are kept for ten minutes: go back by mistake and open it again, and the voices and subtitles panel is filled in at once. Play then starts the very release the panel showed, and Download uses the same list, instead of both searching a second time. If a link has gone in the meantime, the addons are asked again.
+- **The same words everywhere.** "Finding the best stream…", "Finding streams…" and "Looking for streams…" are now all "Looking for streams…".
+
 ## 2.39.0
 
 - **Choose the voices and subtitles when you press Play or Download**, on Android phones, TVs and computers. The panel lists the languages your addons really have for that title, with the original one marked (VO), then picks the best release for your choice and starts the right audio and subtitle tracks. A film asks each time with your last answer ready, a series asks once and keeps it for the next episodes. Settings → Language and subtitles can also always use VOSTFR, or go back to any language.

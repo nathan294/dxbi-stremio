@@ -163,7 +163,7 @@ struct StreamsSheet: View {
         if choices == nil || choices?.settled == false {
             HStack(spacing: 10) {
                 ProgressView()
-                Text(all.isEmpty ? "Finding streams…" : "More addons answering…").foregroundStyle(Dx.muted)
+                Text(all.isEmpty ? "Looking for streams…" : "More addons answering…").foregroundStyle(Dx.muted)
             }
             .frame(maxWidth: .infinity)
             .padding(24)

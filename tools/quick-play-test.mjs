@@ -159,3 +159,44 @@ const quebec4k = tio("4k", "Film.2023.VFQ.2160p.BluRay\n👤 400 💾 20 GB\n�
 const france1080 = tio("1080p", "Film.2023.TRUEFRENCH.1080p.BluRay\n👤 40 💾 9 GB\n🇫🇷");
 assert.equal(pick([quebec4k, france1080], null, { want: { original: ["en"], audio: "fr", subs: null } }), france1080.label, "VFF before VFQ");
 console.log("PASS picks any voices and subtitles");
+
+// ---- A title's streams, kept so opening it again (or starting what was chosen) doesn't search twice
+const cut = (from, to) => { const a = source.indexOf(from); const b = source.indexOf(to, a); assert.ok(a > 0 && b > a, from); return source.slice(a, b); };
+const world = { now: 0, addons: ["https://a/manifest.json"], fetches: 0, answer: { streams: [{ url: "x" }] } };
+const { quickPlay, downloads } = vm.runInNewContext(`
+  const describeStream = () => ({}), watchParty = { streamHints: () => ({}) }, Date = { now: () => world.now };
+  const downloads = { addonsFor: async () => world.addons.map((transportUrl) => ({ transportUrl })),
+    fetchJson: async () => { world.fetches++; if (!world.answer) throw new Error("down"); return world.answer; },
+    ${cut("    answers: new Map(),\n    addonJson(", "    async streams(type, videoId, fresh")} };
+  const quickPlay = { ${cut("    KEEP: 10 * 60 * 1000,", "    async serverUp() {")} };
+  ({ quickPlay, downloads })`, { world, setTimeout: () => 0 });
+const film = { type: "movie", id: "tt1", videoId: "tt1" };
+const showing = (n, loading = false, id = "tt1") => ({ selected: { metaPath: { id }, streamPath: { id } }, streams: [
+  { addon: { transportUrl: "https://a/manifest.json" }, content: { type: "Ready", content: Array.from({ length: n }, (_, i) => ({ url: `https://v/${i}`, deepLinks: { player: `#/player/${i}` } })) } },
+  ...(loading ? [{ content: { type: "Loading" } }] : [])] });
+const found = async (state, video = film) => { const p = await quickPlay.gather(video, state); return p && [p.items.length, p.settled]; };
+assert.equal(await found(showing(3, false, "tt2")), null, "another title's page");
+assert.deepEqual(await found(showing(2, true)), [2, false]);
+assert.deepEqual(await found(showing(0, true)), [2, false], "what had arrived is kept too, still searching");
+assert.deepEqual(await found(showing(3)), [3, true]);
+assert.deepEqual(await found(showing(0, true)), [3, true], "opened again: there at once");
+assert.deepEqual(await found(null), [3, true], "even before the page is there");
+assert.deepEqual(await found(showing(1)), [1, true], "a newer answer replaces them");
+assert.equal(await found(null, { ...film, id: "tmdb:1" }), null, "links to another copy of the title aren't used");
+world.addons.push("https://b/manifest.json");
+assert.equal(await found(null), null, "another addon installed: asked again");
+world.addons.pop();
+world.now = 11 * 60 * 1000;
+assert.equal(await found(null), null, "not kept for long");
+await Promise.all([downloads.addonJson("u"), downloads.addonJson("u")]);
+await downloads.addonJson("u");
+assert.equal(world.fetches, 1, "an addon is asked once");
+await downloads.addonJson("u", 1000, true);
+assert.equal(world.fetches, 2, "or again on demand");
+world.answer = { streams: [] };
+await downloads.addonJson("empty"); await downloads.addonJson("empty");
+assert.equal(world.fetches, 4, "nothing found isn't kept");
+world.answer = null;
+await assert.rejects(downloads.addonJson("down")); await assert.rejects(downloads.addonJson("down"));
+assert.equal(world.fetches, 6, "nor is an error");
+console.log("PASS keeps a title's streams, so it doesn't search twice");
