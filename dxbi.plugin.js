@@ -599,6 +599,7 @@
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.53.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
     info: '<svg viewBox="0 0 24 24" aria-hidden="true" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.25"/><path d="M12 11v6M12 7.5v.01"/></svg>',
     chevronDown: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+    grip: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg>',
     chevronUp: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
     pencil: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
     chart: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
@@ -2446,6 +2447,7 @@
         }
         this.lastRepeat = now;
       }
+      if (homeLayout.held) return; // a row picked up in Customise Home: the arrows move it
       // Stremio picks the next title by checking what's on screen at each spot: the shield steps
       // aside until it has looked (its handler may run after any of ours, so wait for the next
       // task), and is back before the pointer's hover is next updated
@@ -8260,6 +8262,7 @@
   .dxe-btn:hover, .dxe-btn:focus-visible { background: rgba(255,255,255,.17); }
   .dxe-btn.is-primary { background: var(--dx-accent, #e50914); }
   .dxe-btn:disabled { opacity: .4; cursor: default; }
+  .dxe-btn[hidden] { display: none; }
   .dxe-text { padding: 0 1.4rem; color: rgba(255,255,255,.75); }
   .dxe-text p { margin: 0 0 .7rem; font: 500 .92rem/1.55 Inter, system-ui, sans-serif !important; }
   .dxe-text b { color: #fff; font-weight: 700 !important; }
@@ -8271,7 +8274,12 @@
   .dxh-row { flex: none; cursor: default; gap: .3rem; }
   .dxh-row.is-off .dxe-name { opacity: .5; }
   .dxh-row .dxe-move { flex: none; border: 0; background: none; }
-  .dxh-row .dxe-move:disabled { opacity: .25; cursor: default; }
+  .dxh-list { position: relative; min-height: 0; }
+  .dxe-head:has(+ .dxh-list), .dxh-list + .dxe-foot { flex: none; }
+  .dxh-row .dxh-grip { cursor: grab; touch-action: none; }
+  .dxh-row .dxh-grip svg { width: 1.2rem; height: 1.2rem; }
+  .dxh-row.is-lifted { position: relative; z-index: 1; background: #34343a; box-shadow: 0 8px 24px rgba(0,0,0,.55), inset 0 0 0 2px var(--dx-accent, #e50914); cursor: grabbing; }
+  .dxh-row.is-lifted .dxh-grip { cursor: grabbing; }
   .dxh-rename { flex: 1; min-width: 0; height: 2.4rem; padding: 0 .7rem; border: 2px solid rgba(255,255,255,.4); border-radius: .4rem; background: #111; color: #fff; font: 700 .9rem Inter, system-ui, sans-serif !important; }
   .dx-clock { position: absolute; top: 1.1rem; right: calc(var(--dx-window-buttons, 0px) + 1.5rem); color: #fff; font: 600 1.05rem/1 Inter, system-ui, sans-serif !important; text-shadow: 0 1px 6px rgba(0,0,0,.8); pointer-events: none; font-variant-numeric: tabular-nums; }
   .dxe-placeholder { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(8,8,10,.92); backdrop-filter: blur(6px); }
@@ -10177,18 +10185,27 @@
       this.busy = true;
       try {
         const fetched = await this.fetchAll(todo);
-        const addons = (await getState("ctx").catch(() => null))?.profile?.addons || profile.addons;
+        // Signing in while those were on their way swaps in the account's addons. Carrying on would take
+        // them out and put them back in dx.bi's order on the account itself, on every device (and mix up
+        // Stremio's own order of Home's rows, which it keeps by number): looked at before every step
+        const visitor = async () => {
+          const now = (await getState("ctx").catch(() => null))?.profile;
+          return now && !now.auth && Array.isArray(now.addons) ? now : null;
+        };
+        const current = await visitor();
+        if (!current) return true;
+        const addons = current.addons;
         const uninstall = (a) => dispatch({ action: "Ctx", args: { action: "UninstallAddon", args: a } });
         const install = (x) => dispatch({ action: "Ctx", args: { action: "InstallAddon", args: x } });
         let added = Object.keys(fetched);
         if (!setUp) {
           const { remove, install: list } = this.arrange(addons, fetched);
-          for (const a of remove) await uninstall(a);
-          for (const x of list) await install(x);
+          for (const a of remove) { if (!(await visitor())) return true; await uninstall(a); }
+          for (const x of list) { if (!(await visitor())) return true; await install(x); }
           try { localStorage.setItem(this.SETUP, "1"); } catch (_) { /* arranged again next start */ }
           log(`starter addons arranged: ${list.map((x) => this.host(x.transportUrl)).join(", ")}`);
         } else {
-          for (const u of todo) if (fetched[u]) await install({ manifest: fetched[u], transportUrl: u, flags: { official: false, protected: false } });
+          for (const u of todo) if (fetched[u] && (await visitor())) await install({ manifest: fetched[u], transportUrl: u, flags: { official: false, protected: false } });
         }
         added = added.map((u) => this.host(u));
         if (added.length) this.remember(added);
@@ -12937,18 +12954,18 @@
       };
     },
 
-    row([name, list], c) {
+    row([name, list, all = "#/library"], c) {
       const el = document.createElement("div");
       el.className = `${c.row} dxe-mylist`;
       el.innerHTML = `
         <div class="${esc(c.head)}">
           <div class="${esc(c.titles)}"><div class="${esc(c.title)}" title="${esc(name)}">${esc(name)}</div></div>
-          <a tabindex="-1" title="See All" class="${esc(c.all)}" href="#/library"><div class="${esc(c.allLabel)}">See All</div>${ICONS.chevronRight}</a>
+          <a tabindex="-1" title="See All" class="${esc(c.all)}" href="${esc(all)}"><div class="${esc(c.allLabel)}">See All</div>${ICONS.chevronRight}</a>
         </div>
         <div class="${esc(c.track)}">${list.map((i) => {
           const poster = i.poster || (/^tt/.test(i._id) ? `https://images.metahub.space/poster/small/${i._id}/img` : "");
           const id = encodeURIComponent(i._id);
-          return `<div class="${esc(c.card)}"><a tabindex="0" title="${esc(i.name)}" class="${esc(c.link)}" href="#/detail/${esc(i.type)}/${id}${i.type === "series" ? "" : `/${id}`}">
+          return `<div class="${esc(c.card)}"><a tabindex="0" title="${esc(i.name)}" class="${esc(c.link)}" href="#/detail/${esc(i.type)}/${id}${i.type === "movie" ? `/${id}` : ""}">
             <div class="${esc(c.poster)}"><div class="${esc(c.layer)}"><img class="${esc(c.image)}" src="${esc(poster)}" alt=" " loading="lazy"></div></div>
             <div class="${esc(c.bar)}"><div class="${esc(c.label)}">${esc(i.name)}</div></div>
           </a></div>`;
@@ -13078,25 +13095,300 @@
   // ---------------------------------------------------------------------------
   // Customise Home: rows moved, hidden and renamed for this viewer, whichever addon they're from.
   // Rows belong to Stremio's page, so they're only moved on screen (CSS order), never in the page.
+  // Stremio has its own order, hidden rows and names (Settings → Content → Organize content), kept on
+  // the account. The account's own viewer shares them: what they change here is changed there, and the
+  // other way round, so there's nothing of dx.bi's to lose or to disagree. Other viewers start from it
+  // and keep only what they changed. Without Organize content, dx.bi keeps everything itself.
   // ---------------------------------------------------------------------------
   const homeLayout = {
     el: null,
     catalogs: [],
     byLink: new Map(), // a row's See All link → its key (the link can hold debrid keys: never kept or shown)
     readFor: -1,
+    stremio: { order: [], hidden: [], names: {}, catalogs: [], entries: [], untouched: true }, // Stremio's own arrangement, as last read
+    refreshing: null, // the account being read again
+    writing: Promise.resolve(), // changes on their way to Stremio
+    wanted: null, // the last of them, until it has settled
+    held: null, // the row picked up with a remote or keyboard
+    fetched: new Map(), // rows Stremio hides but this viewer shows: key → { at, items, loading }
+    extraEls: new Map(),
+    KEEP: 30 * 60000,
 
     storeKey: () => `homeLayout:${viewers.current().id}`,
-    data() {
-      return { order: [], hidden: [], names: {}, ...(store.get(this.storeKey(), null) || {}) };
+    // Whether this viewer's arrangement is Stremio's
+    shared() {
+      const { list } = viewers.list();
+      const owner = list.find((v) => v.id === "main") || list[0];
+      return this.stremio.order.length > 0 && viewers.current().id === owner.id;
     },
-    save(data) {
-      const empty = !data.order.length && !data.hidden.length && !Object.keys(data.names).length;
-      store.set(this.storeKey(), empty ? null : data);
+    // What dx.bi keeps for this viewer. One shared with Stremio may have an arrangement from before that:
+    // it holds until either side is changed
+    own() {
+      const saved = store.get(this.storeKey(), null);
+      return saved && this.shared() && !this.stremio.untouched ? null : saved;
+    },
+    data() {
+      const saved = this.own() || {};
+      const { order, hidden, names } = this.stremio;
+      const shown = saved.shown || [];
+      return {
+        order: [...(saved.order && saved.order.length ? saved.order : order)],
+        hidden: [...new Set([...(saved.hidden || []), ...hidden.filter((k) => !shown.includes(k))])],
+        names: { ...names, ...(saved.names || {}) },
+      };
+    },
+    // (the whole arrangement, as data() gives it)
+    save({ order = [], hidden = [], names = {} }) {
+      if (this.shared()) return this.write({ order, hidden, names });
+      const from = this.stremio;
+      const kept = {
+        order: JSON.stringify(order) === JSON.stringify(from.order) ? [] : order,
+        hidden: hidden.filter((k) => !from.hidden.includes(k)),
+        names: Object.fromEntries(Object.entries(names).filter(([k, v]) => from.names[k] !== v)),
+      };
+      const shown = from.hidden.filter((k) => !hidden.includes(k));
+      if (shown.length) kept.shown = shown;
+      const empty = !kept.order.length && !kept.hidden.length && !Object.keys(kept.names).length && !shown.length;
+      store.set(this.storeKey(), empty ? null : kept);
       this.apply();
       filterRows();
     },
     active() {
-      return !!store.get(this.storeKey(), null);
+      return !!this.own();
+    },
+
+    // Changed in Stremio's settings, which sends it to the account
+    write({ order, hidden, names }) {
+      const old = this.own();
+      let all = this.stremio.order;
+      if (old && old.order) all = [...new Set([...old.order.filter((k) => all.includes(k)), ...all])];
+      const want = { order: this.merged(all, order), hidden: [...hidden], names: { ...names } };
+      this.wanted = want;
+      this.stremio = { ...this.stremio, ...want, untouched: false };
+      clearTimeout(this.settling);
+      this.writing = this.writing.then(async () => {
+        await this.send(want);
+        if (store.get(this.storeKey(), null)) store.set(this.storeKey(), null);
+        const now = await this.look();
+        if (this.wanted !== want) return;
+        if (now) this.stremio = now;
+        clearTimeout(this.settling);
+        this.settling = setTimeout(() => this.settle(want), 2000);
+        this.apply();
+        filterRows();
+      }).catch((err) => log("Stremio's order wasn't changed", err && err.message));
+      return this.writing;
+    },
+
+    async send(want) {
+      const now = await this.look();
+      for (const args of now ? this.steps(now, want) : []) await core().dispatch({ action: "Ctx", args });
+    },
+
+    // Reading the account again can bring back what was there just before a change; and Stremio sends the
+    // whole arrangement at every step, which can arrive in any order. So once they're all through, it's
+    // put right if need be and sent a last time
+    async settle(want) {
+      try {
+        if (this.refreshing) await this.refreshing;
+        if (this.wanted !== want) return;
+        await this.send(want);
+        await core().dispatch({ action: "Ctx", args: { action: "PushContentSettingsToAPI" } });
+      } catch (err) { log("Stremio's order wasn't sent again", err && err.message); }
+      if (this.wanted === want) this.wanted = null;
+    },
+
+    // `all` with the keys of `order` in that order, in the places they had: what isn't listed stays put
+    merged(all, order) {
+      const known = [...new Set(order)].filter((k) => all.includes(k));
+      const listed = new Set(known);
+      return all.map((k) => (listed.has(k) ? known.shift() : k));
+    },
+
+    // Pure: the fewest of Stremio's actions that turn its arrangement `now` into `want`
+    steps(now, want) {
+      const steps = [];
+      const order = this.merged(now.order, want.order);
+      // (an addon installed twice has two entries for a row: they're left alone until it changes)
+      const target = order.join() === now.order.join() ? [] : order.flatMap((k) => now.entries.filter((e) => e.row === k).map((e) => e.key));
+      const line = now.entries.map((e) => e.key);
+      // The longest run already in order stays; the others are moved, each after the one before it
+      const at = target.map((k) => line.indexOf(k));
+      const best = at.map(() => 1);
+      const from = at.map(() => -1);
+      let last = 0;
+      for (let i = 0; i < at.length; i++) {
+        for (let j = 0; j < i; j++) if (at[j] < at[i] && best[j] + 1 > best[i]) { best[i] = best[j] + 1; from[i] = j; }
+        if (best[i] > best[last]) last = i;
+      }
+      const stay = new Set();
+      for (let i = last; i >= 0 && at.length; i = from[i]) stay.add(target[i]);
+      target.forEach((key, i) => {
+        if (stay.has(key)) return;
+        line.splice(line.indexOf(key), 1);
+        const position = i ? line.indexOf(target[i - 1]) + 1 : 0;
+        line.splice(position, 0, key);
+        steps.push({ action: "UpdateContentPosition", args: { key, position } });
+      });
+      for (const { key, row } of now.entries) {
+        const hide = want.hidden.includes(row);
+        if (hide !== now.hidden.includes(row)) steps.push({ action: "UpdateContentVisibility", args: { key, state: !hide } });
+        const title = want.names[row] || null;
+        if (title !== (now.names[row] || null)) steps.push({ action: "UpdateContentTitle", args: { key, title } });
+      }
+      return steps;
+    },
+
+    // Stremio's Organize content for Home. Empty without it (it comes with Stremio's Supporter plan)
+    async readStremio() {
+      await this.writing;
+      const now = this.wanted ? null : await this.look();
+      if (now && !this.wanted) this.stremio = now;
+      return this.stremio;
+    },
+
+    async look() {
+      const { getState } = core();
+      const ctx = getState ? await getState("ctx") : null;
+      if (!ctx) return null;
+      const off = ctx.profile && ctx.profile.features && ctx.profile.features.catalogWeights === false;
+      const list = (off ? [] : ctx.contentSettings || [])
+        .filter((x) => x && x.group === "Board" && x.catalog && x.addon && x.addon.manifest)
+        .sort((a, b) => a.position - b.position)
+        .map((x) => ({ ...x, full: x.key, key: this.key({ ...x.catalog, addon: x.addon }) }));
+      const visible = new Set(list.filter((x) => !x.hidden).map((x) => x.key));
+      const hidden = list.filter((x) => x.hidden && !visible.has(x.key));
+      // (as the addons give them: nobody arranged anything)
+      const usual = ((ctx.profile && ctx.profile.addons) || []).flatMap((a) => ((a.manifest && a.manifest.catalogs) || []).map((c) => `${a.transportUrl}|${c.type}|${c.id}`));
+      const places = list.map((x) => usual.indexOf(`${x.addon.transportUrl}|${x.catalog.type}|${x.catalog.id}`));
+      return {
+        untouched: !list.some((x) => x.hidden || x.title) && places.every((p, i) => !i || p >= places[i - 1]),
+        entries: list.map((x) => ({ key: x.full, row: x.key, hidden: !!x.hidden, title: x.title || null })),
+        order: [...new Set(list.map((x) => x.key))],
+        hidden: [...new Set(hidden.map((x) => x.key))],
+        names: Object.fromEntries(list.filter((x) => x.title).map((x) => [x.key, x.title])),
+        // Stremio's Home leaves these out altogether: enough about them to list and show them
+        catalogs: hidden.map(({ catalog, addon }) => ({
+          id: catalog.id,
+          type: catalog.type,
+          name: catalog.name || catalog.id,
+          addon,
+          deepLinks: { discover: `#/discover/${encodeURIComponent(addon.transportUrl)}/${encodeURIComponent(catalog.type)}/${encodeURIComponent(catalog.id)}` },
+        })),
+      };
+    },
+
+    // Read again from the account: it may have changed on another device since. true: it had
+    refresh() {
+      if (this.refreshing) return this.refreshing;
+      this.pulledAt = Date.now();
+      const told = (x) => (x ? JSON.stringify(x.entries) : "");
+      return (this.refreshing = (async () => {
+        const { dispatch } = core();
+        const before = told(await this.look());
+        if (dispatch) dispatch({ action: "Ctx", args: { action: "PullUserFromAPI", args: {} } });
+        for (let i = 0; i < 8; i++) {
+          await new Promise((r) => setTimeout(r, 250));
+          if (told(await this.look()) !== before) return true;
+        }
+        return false;
+      })().catch(() => false).finally(() => { this.refreshing = null; }));
+    },
+
+    // Stremio's page reads the account again whenever its window gets the focus. In dx.bi's apps it can
+    // miss that, coming back from another app
+    start() {
+      if (!IN_TV) return;
+      this.onVisible = () => {
+        if (document.hidden || Date.now() - (this.pulledAt || 0) < 30000) return;
+        this.refresh();
+      };
+      document.addEventListener("visibilitychange", this.onVisible);
+    },
+
+    stop() {
+      clearTimeout(this.settling);
+      if (this.onVisible) document.removeEventListener("visibilitychange", this.onVisible);
+    },
+
+    // Back to Stremio's arrangement, as it is on the account now. false: there's none
+    async importStremio() {
+      await this.refresh();
+      await this.readStremio();
+      if (!this.stremio.order.length) return false;
+      store.set(this.storeKey(), null);
+      this.apply();
+      filterRows();
+      return true;
+    },
+
+    // The rows Stremio hides, for the phone apps, shaped like its own: with their titles once this viewer
+    // shows them, else marked as failed, which Home leaves out. { rows, pending: more to come }
+    async hiddenRows(changed = true) {
+      if (changed) await this.readStremio();
+      const off = this.data().hidden;
+      const pending = [];
+      const rows = this.stremio.catalogs.map((c) => {
+        const key = this.key(c);
+        if (off.includes(key)) return { ...c, content: { type: "Err", content: "hidden" } };
+        const row = this.fetchRow(c);
+        if (row.loading) pending.push(row.loading);
+        return { ...c, content: row.loading ? { type: "Loading" } : row.items ? { type: "Ready", content: row.items } : { type: "Err", content: "no answer" } };
+      });
+      return { rows, pending: pending.length ? Promise.all(pending) : null };
+    },
+
+    // One of those rows' titles, straight from its addon
+    fetchRow(c) {
+      const key = this.key(c);
+      const had = this.fetched.get(key);
+      if (had && (had.loading || Date.now() - had.at < (had.items ? this.KEEP : 60000))) return had;
+      const row = { at: Date.now(), items: null, loading: null };
+      this.fetched.set(key, row);
+      const url = metadataSource.url(c.addon, "catalog", c.type, c.id);
+      row.loading = (url ? fetch(url, { signal: AbortSignal.timeout(20000) }) : Promise.reject(new Error("no address")))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (!j || !Array.isArray(j.metas)) return;
+          row.items = j.metas.filter((m) => m && m.id && m.type).map((m) => ({
+            ...m,
+            links: m.links || [
+              ...(m.imdbRating ? [{ category: "imdb", name: String(m.imdbRating) }] : []),
+              ...(m.genres || m.genre || []).map((g) => ({ category: "Genres", name: g })),
+            ],
+          }));
+        })
+        .catch(() => { /* asked again in a minute */ })
+        .finally(() => { row.at = Date.now(); row.loading = null; scheduleSync(); });
+      return row;
+    },
+
+    // The same rows on Stremio's page, built like My List's
+    extras(content) {
+      const off = this.data().hidden;
+      const want = new Map(this.active() ? this.stremio.catalogs.map((c) => [this.key(c), c]).filter(([k]) => !off.includes(k)) : []);
+      for (const [key, el] of this.extraEls) {
+        if (want.has(key) && el.parentElement === content) continue;
+        el.remove();
+        this.extraEls.delete(key);
+      }
+      for (const [key, c] of want) {
+        if (this.extraEls.has(key)) continue;
+        const { items } = this.fetchRow(c);
+        const looks = items && items.length ? myList.looks() : null;
+        if (!looks) continue;
+        const type = { movie: "Movie", series: "Series" }[c.type] || c.type.charAt(0).toUpperCase() + c.type.slice(1);
+        const el = myList.row([`${c.name} - ${type}`, items.slice(0, myList.MAX).map((m) => ({ _id: m.id, type: m.type, name: m.name || "", poster: m.poster })), c.deepLinks.discover], looks);
+        el.classList.add("dxe-unhidden");
+        content.append(el);
+        this.extraEls.set(key, el);
+      }
+      return [...this.extraEls.values()];
+    },
+
+    removeExtras() {
+      for (const el of this.extraEls.values()) el.remove();
+      this.extraEls.clear();
     },
 
     key: (c) => `${(c.addon && c.addon.manifest && c.addon.manifest.id) || ""}/${c.type}/${c.id}`,
@@ -13109,10 +13401,13 @@
     // Which row is which comes from Stremio's list of catalogs
     async read() {
       const { getState } = core();
+      await this.readStremio();
       const board = getState ? await getState("board") : null;
+      const here = board && Array.isArray(board.catalogs) ? board.catalogs.filter(Boolean) : [];
+      const keys = new Set(here.map((c) => this.key(c)));
       // (every row Home shows: other types too, unless "video rows only" hides them. Rows from addons
       // with their own types couldn't be moved or renamed)
-      this.catalogs = board && Array.isArray(board.catalogs) ? board.catalogs.filter((c) => c && (!settings.videoRowsOnly || VIDEO_TYPES.has(String(c.type).toLowerCase()))) : [];
+      this.catalogs = [...here, ...this.stremio.catalogs.filter((c) => !keys.has(this.key(c)))].filter((c) => !settings.videoRowsOnly || VIDEO_TYPES.has(String(c.type).toLowerCase()));
       this.byLink = new Map(this.catalogs.filter((c) => c.deepLinks && c.deepLinks.discover).map((c) => [c.deepLinks.discover.replace(/\?$/, ""), this.key(c)]));
     },
 
@@ -13146,16 +13441,21 @@
       if (content.hasAttribute("data-dx-ordered") !== on) content.toggleAttribute("data-dx-ordered", on);
       const { names, order } = this.data();
       const place = new Map(this.ordered().map((k, i) => [k, i + 1]));
-      for (const row of this.rows()) {
+      for (const row of [...this.rows(), ...this.extras(content)]) {
         const key = on ? this.byLink.get(this.link(row)) : null;
         const at = order.length && key ? String(place.get(key) || "") : "";
         if (row.style.order !== at) row.style.order = at;
         const title = row.querySelector('[class*="title-container"] > [class*="title-"]');
         if (!title) continue;
-        if (!title.dataset.dxName) title.dataset.dxName = title.textContent;
-        const text = (key && names[key]) || title.dataset.dxName;
+        const named = key && names[key];
+        // (Stremio's own names, which it may have changed since, are left alone)
+        if (!named && title.dataset.dxName === undefined) continue;
+        if (title.dataset.dxName === undefined || title.textContent !== title.dataset.dxShown) title.dataset.dxName = title.textContent;
+        const text = named || title.dataset.dxName;
         // the same text node, so Stremio can still update it
         if (title.textContent !== text && title.firstChild) title.firstChild.nodeValue = text;
+        if (named) title.dataset.dxShown = text;
+        else { delete title.dataset.dxName; delete title.dataset.dxShown; }
       }
     },
 
@@ -13171,9 +13471,14 @@
       const el = document.createElement("div");
       el.className = "dxe-modal";
       el.innerHTML = `<div class="dxe-sheet" role="dialog" aria-label="Customise Home">
-        <div class="dxe-head"><b>Customise Home<small>Move, hide or rename rows, whichever addon they come from. Saved for this viewer.</small></b></div>
-        <div class="dxe-list"></div>
-        <div class="dxe-foot"><button class="dxe-btn" data-act="reset">Reset</button><span class="dxe-spacer"></span><button class="dxe-btn is-primary" data-act="close">Done</button></div>
+        <div class="dxe-head"><b>Customise Home<small>${IN_TV && !(window.__dxbiTv && window.__dxbiTv.phone) ? "Press OK on a row's handle, move it up or down, then OK again." : "Drag rows into the order you like."} Hide or rename them too, whichever addon they come from. ${this.shared() ? "Your Stremio settings change with it, on every device." : "Saved for this viewer."}</small></b></div>
+        <div class="dxe-list dxh-list"></div>
+        <div class="dxe-foot">
+          <button class="dxe-btn" data-act="reset" title="Show every row">Reset</button>
+          <button class="dxe-btn" data-act="import" title="Use the order, hidden rows and names from Stremio's own settings"${this.stremio.order.length && !this.shared() ? "" : " hidden"}>Import from Stremio</button>
+          <span class="dxe-spacer"></span><button class="dxe-btn is-primary" data-act="close">Done</button>
+          <div class="dxe-msg" role="status"></div>
+        </div>
       </div>`;
       el.addEventListener("keydown", (e) => this.onKey(e));
       for (const type of ["keyup", "keypress"]) el.addEventListener(type, (e) => e.stopPropagation());
@@ -13182,16 +13487,34 @@
         const act = e.target.closest("[data-act]");
         if (act) this.action(act.dataset.act, act.closest("[data-row]")?.dataset.row);
       });
+      this.wireDrag(el.querySelector(".dxe-list"));
       document.body.append(el);
       this.el = el;
       this.render();
+      if (!this.active() && this.stremio.order.length && !this.shared()) this.say("Home follows the order in your Stremio settings until you change something here.");
+      // (arranged on another device in the meantime)
+      if (this.stremio.order.length) this.refresh().then(async (changed) => {
+        if (!changed || this.el !== el) return;
+        await this.read();
+        if (this.el !== el || this.dragging || this.held || el.querySelector(".dxh-rename")) return;
+        const at = document.activeElement;
+        const row = at && at.closest && at.closest(".dxe-modal [data-row]");
+        this.render();
+        if (row) this.focus(row.dataset.row, at.dataset.act);
+      }).catch(() => { /* the list stays as it is */ });
       // the menu it was opened from hands focus back a moment after closing: take it again
       for (const ms of [0, 150, 450]) setTimeout(() => { if (this.el === el && !el.contains(document.activeElement)) this.focus(); }, ms);
+    },
+
+    say(text) {
+      const msg = this.el && this.el.querySelector(".dxe-msg");
+      if (msg) msg.textContent = text;
     },
 
     close() {
       if (this.el) this.el.remove();
       this.el = null;
+      this.held = null;
       // Stremio's focus falls back to the search button, which opens the search bar on a phone
       if (window.__dxbiTv && window.__dxbiTv.phone) setTimeout(() => document.activeElement && document.activeElement.blur(), 0);
     },
@@ -13212,44 +13535,138 @@
       const byKey = new Map(this.catalogs.map((c) => [this.key(c), c]));
       const keys = this.ordered();
       const type = (t) => ({ movie: "Movie", series: "Series" }[t] || t);
-      list.innerHTML = keys.map((k, i) => {
+      list.innerHTML = keys.map((k) => {
         const c = byKey.get(k);
         const hidden = data.hidden.includes(k);
         return `<div class="dxe-row dxh-row${hidden ? " is-off" : ""}" data-row="${esc(k)}">
+          <button class="dxe-move dxh-grip" data-act="grab" title="Drag to move" aria-label="Move ${esc(data.names[k] || c.name)}">${ICONS.grip}</button>
           <div class="dxe-name">${esc(data.names[k] || `${c.name} - ${type(c.type)}`)}<span>${esc((c.addon && c.addon.manifest && c.addon.manifest.name) || "")}${hidden ? " · Hidden" : ""}</span></div>
           <button class="dxe-move" data-act="rename" title="Rename">${ICONS.pencil}</button>
           <button class="dxe-move" data-act="toggle" title="${hidden ? "Show" : "Hide"}">${hidden ? ICONS.eyeOff : ICONS.eye}</button>
-          <button class="dxe-move" data-act="up" title="Move up"${i ? "" : " disabled"}>${ICONS.chevronUp}</button>
-          <button class="dxe-move" data-act="down" title="Move down"${i < keys.length - 1 ? "" : " disabled"}>${ICONS.chevronDown}</button>
         </div>`;
       }).join("") || '<div class="dxe-msg">Home has no rows yet. Open Home first, or add a catalog addon.</div>';
     },
 
     action(act, key) {
-      if (act === "close") return this.close();
+      if (act === "grab") return; // dragged, or picked up from the keyboard (onKey)
+      if (this.held) this.drop(); // (Back on a remote puts the row down first)
+      else if (act === "close") return this.close();
+      if (act === "close") return;
       const data = this.data();
       if (act === "reset") {
-        store.set(this.storeKey(), null);
-        this.apply();
-        filterRows();
+        // nothing hidden any more, in Stremio too where it's shared (the order and names stay)
+        const shared = this.shared();
+        this.save(shared ? { ...data, hidden: [] } : {});
         this.render();
+        this.say(shared ? "Every row is shown again, in Stremio too." : "Every row is shown again. Your Stremio settings haven't changed.");
         return this.focus();
+      }
+      if (act === "import") {
+        const button = this.el.querySelector('[data-act="import"]');
+        if (button.disabled) return;
+        button.disabled = true;
+        this.say("Reading your Stremio settings…");
+        const el = this.el;
+        return this.importStremio().catch(() => false).then(async (done) => {
+          await this.read().catch(() => { /* the list stays as it is */ });
+          if (this.el !== el) return;
+          button.disabled = false;
+          this.render();
+          this.say(done ? "Imported. Home follows your Stremio settings until you change something here." : "Couldn't read an order from your Stremio settings.");
+          button.focus();
+        });
       }
       if (act === "toggle") {
         data.hidden = data.hidden.includes(key) ? data.hidden.filter((k) => k !== key) : [...data.hidden, key];
-      } else if (act === "up" || act === "down") {
-        const keys = this.ordered();
-        const from = keys.indexOf(key);
-        const to = from + (act === "up" ? -1 : 1);
-        if (from < 0 || to < 0 || to >= keys.length) return;
-        [keys[from], keys[to]] = [keys[to], keys[from]];
-        data.order = keys;
       } else if (act === "rename") {
         return this.rename(key);
       }
       this.save(data);
       this.render();
       this.focus(key, act);
+    },
+
+    // The rows as they stand in the list, saved if that changed anything
+    keepOrder() {
+      const keys = [...this.el.querySelectorAll("[data-row]")].map((r) => r.dataset.row);
+      if (JSON.stringify(keys) !== JSON.stringify(this.ordered())) this.save({ ...this.data(), order: keys });
+    },
+
+    // Dragged by the handle, or with a mouse by any part of the row. The other rows step aside: the
+    // dragged one is never taken out of the page, which would end the drag
+    wireDrag(list) {
+      list.addEventListener("pointerdown", (e) => {
+        const row = e.target.closest(".dxh-row");
+        if (!row || e.button || this.held || this.dragging) return;
+        if (!e.target.closest(".dxh-grip") && (e.pointerType !== "mouse" || e.target.closest("button, input"))) return;
+        // (a name being typed is kept first)
+        if (list.querySelector(".dxh-rename")) return;
+        e.preventDefault();
+        const grabbed = e.clientY - row.getBoundingClientRect().top;
+        let y = e.clientY;
+        let frame = 0;
+        this.dragging = true;
+        list.setPointerCapture(e.pointerId);
+        row.classList.add("is-lifted");
+        const place = () => {
+          row.style.transform = "";
+          const top = y - grabbed;
+          const middle = (r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; };
+          while (row.previousElementSibling && top < middle(row.previousElementSibling)) row.after(row.previousElementSibling);
+          while (row.nextElementSibling && top + row.offsetHeight > middle(row.nextElementSibling)) row.before(row.nextElementSibling);
+          row.style.transform = `translateY(${top - row.getBoundingClientRect().top}px)`;
+        };
+        // near the top or bottom, the list scrolls by itself
+        const scroll = () => {
+          const box = list.getBoundingClientRect();
+          const edge = 48;
+          const by = y < box.top + edge ? (y - box.top - edge) / 4 : y > box.bottom - edge ? (y - box.bottom + edge) / 4 : 0;
+          if (by) {
+            const at = list.scrollTop;
+            list.scrollTop += Math.max(-14, Math.min(14, by));
+            if (list.scrollTop !== at) place();
+          }
+          frame = requestAnimationFrame(scroll);
+        };
+        const move = (m) => { if (m.pointerId === e.pointerId) { y = m.clientY; place(); } };
+        const end = (m) => {
+          if (m.pointerId !== e.pointerId) return;
+          cancelAnimationFrame(frame);
+          for (const type of ["pointermove", "pointerup", "pointercancel", "lostpointercapture"]) list.removeEventListener(type, type === "pointermove" ? move : end);
+          this.dragging = false;
+          row.style.transform = "";
+          row.classList.remove("is-lifted");
+          if (this.el && this.el.contains(list)) this.keepOrder();
+        };
+        list.addEventListener("pointermove", move);
+        for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) list.addEventListener(type, end);
+        frame = requestAnimationFrame(scroll);
+      });
+    },
+
+    // With a remote or keyboard: OK on the handle picks the row up, up and down move it, OK puts it down
+    lift(key) {
+      this.held = key;
+      this.el.querySelector(`[data-row="${CSS.escape(key)}"]`).classList.add("is-lifted");
+      this.say("Up and down move the row. OK or Enter puts it down.");
+    },
+
+    drop() {
+      const key = this.held;
+      this.held = null;
+      this.keepOrder();
+      this.render();
+      this.say("");
+      this.focus(key, "grab");
+    },
+
+    onHeldKey(e) {
+      e.preventDefault();
+      if (["Enter", " ", "Escape"].includes(e.key)) { if (!e.repeat) this.drop(); return; }
+      const row = this.el.querySelector(`[data-row="${CSS.escape(this.held)}"]`);
+      if (e.key === "ArrowUp" && row.previousElementSibling) row.after(row.previousElementSibling);
+      else if (e.key === "ArrowDown" && row.nextElementSibling) row.before(row.nextElementSibling);
+      row.scrollIntoView({ block: "nearest" });
     },
 
     rename(key) {
@@ -13269,8 +13686,10 @@
         done = true;
         const data = this.data();
         const text = input.value.trim();
-        if (keep && text && text !== original) {
-          data.names[key] = text;
+        if (keep && text !== original) {
+          // (emptied: its usual name again)
+          if (text) data.names[key] = text;
+          else delete data.names[key];
           this.save(data);
         }
         this.render();
@@ -13288,7 +13707,13 @@
     onKey(e) {
       e.stopPropagation();
       if (!this.el || e.currentTarget !== this.el) { e.currentTarget.remove(); return; }
+      if (this.held) return this.onHeldKey(e);
       if (e.key === "Escape") return this.close();
+      if ((e.key === "Enter" || e.key === " ") && e.target.closest(".dxh-grip")) {
+        e.preventDefault();
+        if (!e.repeat) this.lift(e.target.closest("[data-row]").dataset.row);
+        return;
+      }
       if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key) || e.target.tagName === "INPUT") return;
       e.preventDefault();
       const items = [...this.el.querySelectorAll("[data-act]:not(:disabled)")];
@@ -17308,6 +17733,7 @@
     builtInTheme.ensure();
     hwConvert.start();
     starterAddons.start();
+    homeLayout.start();
     // Offer the Home pack after the intro (and the viewer picker), never on top of them
     setTimeout(() => { if (currentRoute() === "board" && !document.querySelector(".dxe-who")) addonTools.offerPack().catch(() => { /* core not ready */ }); }, 7000);
     // Prepare the sounds after the intro so they never compete with it
@@ -18569,9 +18995,11 @@
         }));
       },
       // Customise Home, for this viewer: rows by `${addon id}/${type}/${catalog id}`
-      layout() {
+      // (shared: it's Stremio's own; stremio: it isn't, but Stremio has one to import)
+      async layout() {
+        await homeLayout.readStremio().catch(() => { /* what was read last */ });
         const { order, hidden, names } = homeLayout.data();
-        return { order, hidden, names };
+        return { order, hidden, names, shared: homeLayout.shared(), stremio: homeLayout.stremio.order.length > 0 && !homeLayout.shared() };
       },
       // The rating on a title's poster, as on the TV's: null for none (switched off, unknown, or already
       // printed on the artwork)
@@ -19095,6 +19523,8 @@
       document.querySelectorAll(".dx-scores, .dx-reviews-btn").forEach((el) => el.remove());
       whoIsWatching.close();
       homeLayout.close();
+      homeLayout.removeExtras();
+      homeLayout.stop();
       playerClock.stop();
       myList.remove();
       airing.remove();

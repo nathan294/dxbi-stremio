@@ -394,12 +394,13 @@ data class Setting(val key: String, val type: String, val label: String, val des
 
 data class Viewer(val id: String, val name: String, val colour: String?, val kids: Boolean)
 
-data class HomeLayout(val order: List<String>, val hidden: Set<String>, val names: Map<String, String>) {
+/** [shared]: it's the one in Stremio's own settings; [stremio]: it isn't, but there's one there to import */
+data class HomeLayout(val order: List<String>, val hidden: Set<String>, val names: Map<String, String>, val stremio: Boolean = false, val shared: Boolean = false) {
     companion object {
         val NONE = HomeLayout(emptyList(), emptySet(), emptyMap())
         fun from(o: JSONObject?) = o?.let {
             val names = it.optJSONObject("names")
-            HomeLayout(it.optJSONArray("order").strings(), it.optJSONArray("hidden").strings().toSet(), names?.keys()?.asSequence()?.associateWith { k -> names.optString(k) } ?: emptyMap())
+            HomeLayout(it.optJSONArray("order").strings(), it.optJSONArray("hidden").strings().toSet(), names?.keys()?.asSequence()?.associateWith { k -> names.optString(k) } ?: emptyMap(), it.optBoolean("stremio"), it.optBoolean("shared"))
         } ?: NONE
     }
 

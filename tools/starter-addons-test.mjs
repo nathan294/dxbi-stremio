@@ -30,6 +30,7 @@ const sandbox = {
     removeItem: (k) => storage.delete(k),
   },
   fetch: async (url) => {
+    if (state.onFetch) state.onFetch();
     if ([...state.fail].some((h) => url.includes(h))) return { ok: false, json: async () => null };
     return { ok: true, json: async () => ({ id: `id.${new URL(url).host}`, name: new URL(url).host }) };
   },
@@ -116,3 +117,16 @@ state.profile = null;
 assert.equal(await starterAddons.apply(), false);
 state.profile = ready;
 console.log("PASS waits for Stremio's core");
+
+// Signing in while the addons' manifests are on their way (their servers can take many seconds): the
+// account's addons, and their order, stay exactly as they are
+storage.clear();
+state.fail.clear();
+state.profile = { auth: null, addons: defaults() };
+const account = { auth: { key: "k" }, addons: [defaults()[0], official(STARTER_ADDONS.at(-1), false), official(STARTER_ADDONS[0], false)] };
+const before = JSON.stringify(account);
+state.onFetch = () => { state.profile = account; };
+assert.equal(await starterAddons.apply(), true);
+assert.equal(JSON.stringify(state.profile), before);
+state.onFetch = null;
+console.log("PASS signing in half way: the account's addons aren't touched");

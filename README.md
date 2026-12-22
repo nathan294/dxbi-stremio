@@ -257,7 +257,7 @@ The look is built into the plugin, so no theme file is needed. Applying any othe
 
 - **My List on Home** — your library as a row under Continue Watching, or separate rows for films and shows.
 
-- **Customise Home** — move, hide or rename any Home row, whichever addon it comes from. In your profile menu (on TV, also in *Settings*), saved per viewer.
+- **Customise Home** — drag Home's rows into order, hide or rename them, whichever addon they come from. With Stremio's *Organize content*, it is the same arrangement: change it in either and both follow, on every device. Other viewers start from it and keep their own. In your profile menu (on TV, also in *Settings*).
 
 - **Sharper posters** — bigger posters load when your screen can show them. On a TV, only the title you're on.
 

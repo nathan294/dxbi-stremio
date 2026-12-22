@@ -356,6 +356,8 @@ struct CustomiseHomeView: View {
     @Environment(Stremio.self) private var stremio
     @State private var keys: [String] = []
     @State private var hidden: Set<String> = []
+    @State private var importing = false
+    @State private var note: String?
 
     var body: some View {
         let byKey = Dictionary(stremio.allRows.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
@@ -374,16 +376,48 @@ struct CustomiseHomeView: View {
                 .onMove { from, to in keys.move(fromOffsets: from, toOffset: to); save() }
                 .tint(Dx.accent)
             } footer: {
-                Text("Drag to reorder. dx.bi saves this to your profile, so your other devices follow it.")
+                Text("Drag to reorder, or switch rows off." + (stremio.layout.shared ? " Your Stremio settings change with it, on every device." : ""))
+            }
+            Section {
+                // (only with an order in Stremio's own settings to bring over)
+                if stremio.layout.stremio {
+                    Button("Import from Stremio") {
+                        importing = true
+                        note = "Reading your Stremio settings…"
+                        Task {
+                            note = await stremio.importLayout()
+                                ? "Imported. Home follows your Stremio settings until you change something here."
+                                : "Couldn't read your Stremio settings. Try again."
+                            importing = false
+                            load()
+                        }
+                    }
+                    .disabled(importing)
+                }
+                Button("Reset") {
+                    var layout = stremio.layout
+                    let shared = layout.shared
+                    layout.hidden = []
+                    if !shared { layout.order = []; layout.names = [:] }
+                    stremio.saveLayout(layout)
+                    hidden = []
+                    note = shared ? "Every row is shown again, in Stremio too." : "Every row is shown again. Your Stremio settings haven't changed."
+                }
+                .disabled(importing)
+            } footer: {
+                if let note { Text(note) }
             }
         }
         .environment(\.editMode, .constant(.active))
         .navigationTitle("Customise Home")
-        .onAppear {
-            let all = stremio.allRows.map(\.key)
-            keys = stremio.layout.order.filter(all.contains) + all.filter { !stremio.layout.order.contains($0) }
-            hidden = stremio.layout.hidden
-        }
+        .onAppear { load() }
+        .task { if await stremio.checkLayout() { load() } }
+    }
+
+    private func load() {
+        let all = stremio.allRows.map(\.key)
+        keys = stremio.layout.order.filter(all.contains) + all.filter { !stremio.layout.order.contains($0) }
+        hidden = stremio.layout.hidden
     }
 
     private func save() {
