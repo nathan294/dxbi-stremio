@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.39.3
+
+- **Android phones: Downloads has its own tab.** It takes the place of Addons, which is now a page in Profile.
+- **Android phones: one line per film or series in Downloads.** Each shows how much is saved and how far running downloads are; tap it to see its episodes, play them or delete them.
+
 ## 2.39.2
 
 - **Phones: no more rows that never load on Home.** Rows from an addon added while the app was open, and rows past the 30th, stayed grey placeholders for good (they worked in Discover). They now load by themselves, a few at a time.

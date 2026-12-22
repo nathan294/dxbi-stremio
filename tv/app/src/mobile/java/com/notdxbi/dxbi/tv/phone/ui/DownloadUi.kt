@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -55,10 +57,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,7 +141,7 @@ class Downloader(private val stremio: Stremio, private val context: Context, pri
             }
             busy = null
             val message = when {
-                added > 0 && problems.isEmpty() -> if (added == 1) "Downloading. See Profile → Downloads." else "Downloading $added episodes"
+                added > 0 && problems.isEmpty() -> if (added == 1) "Downloading. See the Downloads tab." else "Downloading $added episodes"
                 added > 0 -> "Downloading $added of ${ask.videoIds.size}. ${problems.size} had no ready stream."
                 else -> problems.firstOrNull() ?: "Couldn't download that."
             }
@@ -272,6 +276,8 @@ fun DownloadsScreen(onBack: (() -> Unit)?, offline: Boolean = false) {
     val items by Downloads.items.collectAsState()
     val waiting by Downloads.waiting.collectAsState()
     var tab by remember { mutableStateOf(0) }
+    // (the titles whose downloads are shown: all closed to start with, one line each)
+    var open by rememberSaveable { mutableStateOf(listOf<String>()) }
     var removing by remember { mutableStateOf<Downloads.Item?>(null) }
     Column(Modifier.fillMaxSize().background(Dx.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
         ScreenTitle("Downloads", onBack)
@@ -294,38 +300,14 @@ fun DownloadsScreen(onBack: (() -> Unit)?, offline: Boolean = false) {
             if (watched > 0) TextButton(onClick = { Downloads.removeWatched(context) }) { Text("Delete watched ($watched)", color = Dx.Accent) }
         }
         val groups = items.groupBy { it.metaId.ifEmpty { it.title } }
-        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp + LocalBarSpace.current)) {
             groups.forEach { (key, list) ->
+                val expanded = key in open
                 item(key = "h:$key") {
-                    val first = list.first()
-                    Row(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (first.poster != null) { Art(first.poster, first.title, Modifier.width(30.dp).height(45.dp), RoundedCornerShape(4.dp)); Spacer(Modifier.width(10.dp)) }
-                        Column {
-                            Text(first.title, color = Dx.Text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (first.type == "series" || list.size > 1 || first.season != null) "${list.size} episode${if (list.size == 1) "" else "s"}" else "Film", color = Dx.Faint, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
+                    DownloadGroup(list, waiting, expanded, Modifier.animateItem()) { open = if (expanded) open - key else open + key }
                 }
-                items(list, key = { it.id }) { d ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = d.done) { Downloads.play(context, d) }.padding(horizontal = Gutter, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.width(124.dp).height(70.dp)) {
-                            Art(d.art, d.title, Modifier.fillMaxSize(), RoundedCornerShape(6.dp))
-                            if (d.done) Box(Modifier.align(Alignment.Center).size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).border(1.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(20.dp))
-                            } else LinearProgressIndicator(progress = { d.percent / 100f }, color = Dx.Accent, trackColor = Color.White.copy(alpha = 0.25f), modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(d.subtitle.ifEmpty { d.title }, color = Dx.Text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            val what = listOf(d.quality, d.provider).filter { it.isNotEmpty() }.joinToString(" · ")
-                            if (what.isNotEmpty()) Text(what, color = Dx.Faint, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                            Text(downloadStatus(d, waiting), color = if (d.failed) Color(0xFFFF7B7B) else Dx.Muted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        DownloadRowMenu(d, onDelete = { removing = d })
-                    }
+                if (expanded) items(list, key = { it.id }) { d ->
+                    DownloadRow(d, waiting, Modifier.animateItem(), onDelete = { removing = d })
                 }
             }
         }
@@ -339,6 +321,76 @@ fun DownloadsScreen(onBack: (() -> Unit)?, offline: Boolean = false) {
             confirmButton = { TextButton(onClick = { Downloads.remove(context, d); removing = null }) { Text("Delete", color = Dx.Accent) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** One film or series: what's saved of it at a glance, and a tap opens the list of its downloads */
+@Composable
+private fun DownloadGroup(list: List<Downloads.Item>, waiting: Boolean, expanded: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    val first = list.first()
+    val running = list.filter { !it.done && !it.failed }
+    val turn by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
+    Row(
+        modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Hide downloads" else "Show downloads", onClick = onToggle).padding(horizontal = Gutter, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Art(first.poster ?: first.art, first.title, Modifier.width(52.dp).height(78.dp), RoundedCornerShape(6.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(first.title, color = Dx.Text, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(groupSummary(list), color = Dx.Muted, style = MaterialTheme.typography.bodySmall)
+            val failed = list.count { it.failed }
+            if (failed > 0) Text(if (list.size == 1) "Didn't finish" else "$failed didn't finish", color = Color(0xFFFF7B7B), style = MaterialTheme.typography.bodySmall)
+            if (running.isNotEmpty()) {
+                Text(
+                    if (running.size == 1) downloadStatus(running.first(), waiting)
+                    else if (running.all { it.paused }) "${running.size} paused"
+                    else if (waiting) "${running.size} waiting for ${if (Downloads.settings.value.wifiOnly) "Wi-Fi" else "a connection"}"
+                    else "Downloading ${running.count { !it.paused }}",
+                    color = Dx.Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                // (how far the unfinished ones are, together)
+                LinearProgressIndicator(
+                    progress = { running.map { it.percent }.average().toFloat() / 100f },
+                    color = Dx.Accent, trackColor = Color.White.copy(alpha = 0.25f),
+                    modifier = Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp),
+                )
+            }
+        }
+        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = Dx.Muted, modifier = Modifier.padding(start = 12.dp).size(26.dp).rotate(turn))
+    }
+}
+
+/** "Film · 2.1 GB", "3 episodes · 4.2 GB" */
+private fun groupSummary(list: List<Downloads.Item>): String {
+    val first = list.first()
+    val series = first.type == "series" || list.size > 1 || first.season != null
+    val saved = list.sumOf { if (it.done) maxOf(it.total, it.bytes) else it.bytes }
+    return listOf(if (series) "${list.size} episode${if (list.size == 1) "" else "s"}" else "Film", sizeText(saved)).filter { it.isNotEmpty() }.joinToString(" · ")
+}
+
+/** One saved film or episode, under its title: a tap plays it */
+@Composable
+private fun DownloadRow(d: Downloads.Item, waiting: Boolean, modifier: Modifier, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    Row(
+        modifier.fillMaxWidth().background(Dx.Surface).clickable(enabled = d.done) { Downloads.play(context, d) }.padding(horizontal = Gutter, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(124.dp).height(70.dp)) {
+            Art(d.art, d.title, Modifier.fillMaxSize(), RoundedCornerShape(6.dp))
+            if (d.done) Box(Modifier.align(Alignment.Center).size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).border(1.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(20.dp))
+            } else LinearProgressIndicator(progress = { d.percent / 100f }, color = Dx.Accent, trackColor = Color.White.copy(alpha = 0.25f), modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(d.subtitle.ifEmpty { d.title }, color = Dx.Text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val what = listOf(d.quality, d.provider).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (what.isNotEmpty()) Text(what, color = Dx.Faint, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(downloadStatus(d, waiting), color = if (d.failed) Color(0xFFFF7B7B) else Dx.Muted, style = MaterialTheme.typography.bodySmall)
+        }
+        DownloadRowMenu(d, onDelete)
     }
 }
 
@@ -365,7 +417,7 @@ private fun DownloadSettings() {
     val places = remember { Downloads.places(context) }
     var moving by remember { mutableStateOf<Downloads.Place?>(null) }
     var progress by remember { mutableStateOf<Float?>(null) }
-    LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+    LazyColumn(contentPadding = PaddingValues(bottom = 32.dp + LocalBarSpace.current)) {
         item {
             SettingPick(
                 "Quality", "What the Download buttons save. Ask each time lets you choose for every download, including picking the exact stream yourself.",

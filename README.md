@@ -141,7 +141,7 @@ Good to know:
 
 ### On an Android phone
 
-dx.bi for Android is its own app, made for phones and tablets: native screens with Home, Discover, Search, Addons and Profile tabs, a player worked by touch, downloads, Chromecast and picture-in-picture. It installs next to dx.bi TV and doesn't replace it.
+dx.bi for Android is its own app, made for phones and tablets: native screens with Home, Discover, Search, Downloads and Profile tabs, a player worked by touch, downloads, Chromecast and picture-in-picture. It installs next to dx.bi TV and doesn't replace it.
 
 **1. Download it.** On the phone, open [**dxbi-mobile.apk**](https://github.com/notdxbi/dxbi-stremio/releases/latest/download/dxbi-mobile.apk).
 
@@ -153,7 +153,7 @@ Good to know:
 
 - In the player: tap the middle to pause, double-tap a side to skip 10 seconds, slide across to seek, slide up and down on the left for brightness and on the right for volume, pinch to fill the screen, and hold for 2× (slide while holding for faster or slower).
 - *Profile → Playback & subtitles → Play videos in* sends every video to another app (VLC, mpv, MX Player…) instead. Where you stopped there comes back to Stremio.
-- Downloads: hold a stream (⋮) and choose *Download*. Debrid and direct streams can be downloaded; they play from *Profile → Downloads*, offline too.
+- Downloads: hold a stream (⋮) and choose *Download*. Debrid and direct streams can be downloaded; they play from the *Downloads* tab, offline too.
 - dx.bi for Android offers its own updates and installs them (Android may ask you to confirm).
 
 ### On an iPhone
@@ -179,7 +179,7 @@ dx.bi keeps itself up to date. On Windows and Linux it downloads new versions in
 
 - **Already used Stremio Enhanced?** The first time the computer app opens, it offers to copy your sign-in, library, settings and plugins over. Stremio Enhanced itself isn't changed.
 
-- **New to Stremio?** dx.bi shows films and series from your *catalog addons*, and plays them from your *stream addons*. On a new account it offers to add free catalogs for a full Home. For streams, open *Addons* and add one you like from the community list; many people use them with a debrid service such as [Real-Debrid](https://real-debrid.com/). What you watch and where it comes from is your responsibility, so please follow the laws where you live.
+- **New to Stremio?** dx.bi shows films and series from your *catalog addons*, and plays them from your *stream addons*. On a new account it offers to add free catalogs for a full Home. For streams, open *Addons* (on an Android phone: *Profile → Addons*) and add one you like from the community list; many people use them with a debrid service such as [Real-Debrid](https://real-debrid.com/). What you watch and where it comes from is your responsibility, so please follow the laws where you live.
 
 <br>
 
