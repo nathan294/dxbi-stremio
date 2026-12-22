@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -102,6 +104,11 @@ class Stremio(context: Context, val engine: Engine, private val scope: Coroutine
                 refreshExtras()
             }
         }
+        // Rows come, go or move with the addons, and with Stremio's own order, changed here or elsewhere
+        scope.launch {
+            combine(boardState.map { b -> Row.list(b)?.map { it.key } }, ctxState.map { it?.text("arranged") }) { rows, arranged -> rows to arranged }
+                .distinctUntilChanged().drop(1).collect { if (engine.ready.value) refreshLayout() }
+        }
         // The library changing (watched something, added to My List, another device) changes dx.bi's rows
         scope.launch {
             var last: String? = null
@@ -128,6 +135,17 @@ class Stremio(context: Context, val engine: Engine, private val scope: Coroutine
         ask("loadRange", JSONObject().put("field", "board").put("start", 0).put("end", 30))
     }
 
+    /** Home's arrangement: this viewer's own, or Stremio's where they changed nothing */
+    private suspend fun refreshLayout() {
+        val asked = layout.value
+        (dx("phone.layout") as? JSONObject)?.let {
+            // (changed here in the meantime: that change is asked about in its turn)
+            if (layout.value !== asked) return
+            layout.value = HomeLayout.from(it)
+            cache.edit().putString("x.layout", it.toString()).apply()
+        }
+    }
+
     private var extrasJob: Job? = null
 
     fun refreshExtras() {
@@ -138,10 +156,7 @@ class Stremio(context: Context, val engine: Engine, private val scope: Coroutine
                 viewers.value = list
                 viewer.value = list.firstOrNull { it.id == v.optString("current") } ?: list.firstOrNull()
             }
-            (dx("phone.layout") as? JSONObject)?.let {
-                layout.value = HomeLayout.from(it)
-                cache.edit().putString("x.layout", it.toString()).apply()
-            }
+            refreshLayout()
             (dx("phone.myList") as? JSONArray)?.let {
                 myList.value = it.objects().map { r -> ListRow(r.optString("name"), r.optJSONArray("items").objects().map(Title::from)) }
                 cache.edit().putString("x.myList", it.toString()).apply()
@@ -427,8 +442,23 @@ class Stremio(context: Context, val engine: Engine, private val scope: Coroutine
             .put("hidden", JSONArray(layout.hidden.toList()))
             .put("names", JSONObject(layout.names))
         this@Stremio.layout.value = layout
-        dx("homeLayout.save", data)
-        refreshExtras()
+        dx("homeLayout.save", data) // (in Stremio's settings, where it's shared)
+        ask("refreshHome")
+        refreshLayout()
+    }
+
+    /** The account read again: its rows may have been arranged on another device */
+    fun checkLayout() = scope.launch {
+        dx("homeLayout.refresh")
+        refreshLayout()
+    }
+
+    /** Home arranged as in Stremio's own settings, read again from the account. False: there's nothing to read */
+    suspend fun importLayout(): Boolean {
+        val done = dx("homeLayout.importStremio") == true
+        ask("refreshHome")
+        refreshLayout()
+        return done
     }
 
     // Ratings on posters, kept for this launch so a poster scrolled back to has its rating at once

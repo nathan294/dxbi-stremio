@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.39.5
+
+- **Reinstalling dx.bi no longer mixes up Home.** Signing in while a new install was still fetching its starter addons put those addons in dx.bi's order on your account (and added Torrentio), which also scrambled the row order set in Stremio, on every device. A signed-in account is now left alone.
+- **Home and Stremio share one arrangement.** Rows moved, hidden or renamed in Customise Home change in Stremio too (Settings → Content → Organize content), and the other way round, on every device. This needs Stremio's Organize content; without it, dx.bi keeps its own arrangement as before. If you had arranged both, Stremio's is the one kept.
+- **Other viewers** start from that arrangement and keep their own changes, without touching Stremio's. **Import from Stremio** brings it back for them, read fresh from your account.
+- **Customise Home: Reset shows every row**, even those hidden in Stremio. For the account's own viewer that shows them in Stremio too; the order and names stay.
+- **Customise Home: drag rows** instead of pressing an arrow again and again. Use the handle on phones, or a mouse on computers. With a TV remote, press OK on the handle, move the row up or down, then press OK again.
+
 ## 2.39.4
 
 - **Android phones: Downloads has its own tab.** It takes the place of Addons, which is now a page in Profile.

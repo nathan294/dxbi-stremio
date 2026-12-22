@@ -61,7 +61,7 @@ jobs:
 
       - name: Test
         run: |
-          for t in integrity quick-play engine-contract starter-addons metadata-language subtitle-drop anime-links party-roles viewer-merge viewer-claim viewer-progress continue-threshold; do
+          for t in integrity quick-play engine-contract starter-addons home-layout metadata-language subtitle-drop anime-links party-roles viewer-merge viewer-claim viewer-progress continue-threshold; do
             echo "::group::$t"; node "tools/$t-test.mjs"; echo "::endgroup::"
           done
 

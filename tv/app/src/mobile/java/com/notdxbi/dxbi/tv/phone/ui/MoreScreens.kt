@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,9 +34,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -63,11 +63,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil3.compose.AsyncImage
 import com.notdxbi.dxbi.tv.phone.Addon
 import com.notdxbi.dxbi.tv.phone.HomeLayout
@@ -381,42 +386,74 @@ private fun <T> Pick(title: String, note: String?, shown: String, options: List<
 @Composable
 fun CustomiseHomeScreen(stremio: Stremio, onBack: () -> Unit) {
     val all by stremio.allRows.collectAsState()
-    val saved by stremio.layout.collectAsState()
-    var layout by remember { mutableStateOf(saved) }
+    val layout by stremio.layout.collectAsState()
+    var moving by remember { mutableStateOf<List<String>?>(null) } // the order while a row is dragged
+    var note by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val feel = LocalHapticFeedback.current
     // every catalog, in Home's order (hidden ones too, so they can come back)
-    val rows = remember(all, layout) {
+    val rows = remember(all, layout, moving) {
         val unique = all.distinctBy { it.key }
-        val place = layout.order.withIndex().associate { (i, k) -> k to i }
-        unique.sortedBy { place[it.key] ?: (layout.order.size + it.index) }
+        val order = moving ?: layout.order
+        val place = order.withIndex().associate { (i, k) -> k to i }
+        unique.sortedBy { place[it.key] ?: (order.size + it.index) }
     }
-    fun save(next: HomeLayout) {
-        layout = next
-        stremio.saveLayout(next)
-    }
-    fun move(from: Int, to: Int) {
-        if (to !in rows.indices) return
-        val keys = rows.map { it.key }.toMutableList()
-        keys.add(to, keys.removeAt(from))
-        save(layout.copy(order = keys))
-    }
+    LaunchedEffect(Unit) { stremio.checkLayout() }
+    val list = rememberLazyListState()
+    val drag = rememberRowDrag(
+        list, rows.map { it.key }, edge = with(LocalDensity.current) { 56.dp.toPx() },
+        onMove = { moving = it; feel.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+        onDrop = {
+            moving?.let { stremio.saveLayout(layout.copy(order = it)) }
+            moving = null
+            note = null
+        },
+    )
 
     Column(Modifier.fillMaxSize().background(Dx.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
         ScreenTitle("Customise Home", onBack) {
-            TextButton(onClick = { save(HomeLayout.NONE) }) { Text("Reset", color = Dx.Muted) }
+            TextButton(onClick = {
+                stremio.saveLayout(if (layout.shared) layout.copy(hidden = emptySet()) else HomeLayout.NONE.copy(stremio = layout.stremio))
+                note = if (layout.shared) "Every row is shown again, in Stremio too." else "Every row is shown again. Your Stremio settings haven't changed."
+            }, enabled = !importing) { Text("Reset", color = Dx.Muted) }
         }
-        Text("Move rows up and down, or hide them. Continue Watching and My List always come first.", color = Dx.Faint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = Gutter))
+        Text("Drag rows into the order you like, or hide them. Continue Watching and My List always come first." + if (layout.shared) " Your Stremio settings change with it, on every device." else "", color = Dx.Faint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = Gutter))
+        // (only with an order in Stremio's own settings to bring over)
+        if (layout.stremio) TextButton(
+            onClick = {
+                importing = true
+                note = "Reading your Stremio settings…"
+                scope.launch {
+                    note = if (stremio.importLayout()) "Imported. Home follows your Stremio settings until you change something here." else "Couldn't read your Stremio settings. Try again."
+                    importing = false
+                }
+            },
+            enabled = !importing, modifier = Modifier.padding(start = Gutter - 12.dp),
+        ) { Text("Import from Stremio", color = if (importing) Dx.Faint else Dx.Accent) }
+        note?.let { Text(it, color = Dx.Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = Gutter)) }
         Spacer(Modifier.height(8.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-            itemsIndexed(rows, key = { _, r -> r.key }) { i, r ->
+        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
+            itemsIndexed(rows, key = { _, r -> r.key }) { _, r ->
                 val hidden = r.key in layout.hidden
-                Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(layout.names[r.key] ?: r.name, color = if (hidden) Dx.Faint else Dx.Text, style = MaterialTheme.typography.titleSmall)
-                        Text("${typeName(r.type)} · ${r.addon}", color = Dx.Faint, style = MaterialTheme.typography.bodySmall)
+                val held = drag.held == r.key
+                Row(
+                    // (the others slide aside; the one under the finger follows it)
+                    (if (held) Modifier.zIndex(1f) else Modifier.animateItem())
+                        .fillMaxWidth().graphicsLayer { translationY = drag.shift(r.key) }
+                        .background(if (held) Dx.Raised else Dx.Background)
+                        .dragAfterHold(drag, r.key) { feel.performHapticFeedback(HapticFeedbackType.LongPress) }
+                        .padding(end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(48.dp).dragHandle(drag, r.key), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.DragHandle, contentDescription = "Drag to move", tint = if (held) Dx.Text else Dx.Muted)
                     }
-                    IconButton(onClick = { move(i, i - 1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Up", tint = if (i > 0) Dx.Muted else Dx.Line) }
-                    IconButton(onClick = { move(i, i + 1) }, enabled = i < rows.size - 1) { Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Down", tint = if (i < rows.size - 1) Dx.Muted else Dx.Line) }
-                    IconButton(onClick = { save(layout.copy(hidden = if (hidden) layout.hidden - r.key else layout.hidden + r.key)) }) {
+                    Column(Modifier.weight(1f)) {
+                        Text(layout.names[r.key] ?: r.name, color = if (hidden) Dx.Faint else Dx.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${typeName(r.type)} · ${r.addon}", color = Dx.Faint, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { stremio.saveLayout(layout.copy(hidden = if (hidden) layout.hidden - r.key else layout.hidden + r.key)); note = null }) {
                         Icon(if (hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, contentDescription = if (hidden) "Show" else "Hide", tint = if (hidden) Dx.Faint else Dx.Text)
                     }
                 }

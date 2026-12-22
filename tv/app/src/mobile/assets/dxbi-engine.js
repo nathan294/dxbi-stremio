@@ -115,6 +115,8 @@
         user: user ? { email: user.email, avatar: user.avatar || null } : null,
         addons: ((c.profile && c.profile.addons) || []).map((a) => ({ id: a.manifest.id, name: a.manifest.name, logo: a.manifest.logo || null, transportUrl: a.transportUrl })),
         settings: (c.profile && c.profile.settings) || {},
+        // changes with Home's order, hidden rows and names in Stremio's settings
+        arranged: JSON.stringify((c.contentSettings || []).filter((x) => x.group === "Board").sort((a, b) => a.position - b.position).map((x) => [x.catalog && x.catalog.type, x.catalog && x.catalog.id, x.hidden ? 1 : 0, x.title || ""])),
       };
     },
     board: catalogs,
@@ -206,6 +208,24 @@
       };
     },
   };
+  // Home's rows, with the ones Stremio's own settings hide after them: Stremio leaves those out, but
+  // Customise Home lists them and can show them (the plugin fetches their titles)
+  let ctxChanged = true;
+  async function withHidden(state) {
+    const layout = window.__dxbi && window.__dxbi.homeLayout;
+    if (!layout || !layout.hiddenRows) return state;
+    try {
+      const changed = ctxChanged;
+      ctxChanged = false;
+      const { rows, pending } = await layout.hiddenRows(changed);
+      if (pending) pending.then(() => push("board"));
+      const have = new Set(catalogs(state || {}).catalogs.map((c) => c.key));
+      return Object.assign({}, state, { catalogs: ((state && state.catalogs) || []).concat(rows.filter((c) => !have.has(catalogs({ catalogs: [c] }).catalogs[0].key))) });
+    } catch (err) {
+      console.warn("[dx.bi engine] rows hidden in Stremio", err);
+      return state;
+    }
+  }
   const view = (field, state) => (views[field] ? views[field](state || {}) : state);
 
   // ---------------------------------------------------------------------------
@@ -220,7 +240,7 @@
       due.delete(field);
       try {
         const state = await core().getState(field);
-        send({ type: "state", field, data: view(field, state) });
+        send({ type: "state", field, data: view(field, field === "board" ? await withHidden(state) : state) });
         if (field === "board") fillHome(state);
       } catch (err) {
         console.warn("[dx.bi engine] state failed", field, err);
@@ -248,7 +268,10 @@
       try { pageHandler(event); } catch (err) { console.warn("[dx.bi engine] page handler", err); }
     }
     if (!event) return;
-    if (event.name === "NewState" && Array.isArray(event.args)) event.args.forEach(push);
+    if (event.name === "NewState" && Array.isArray(event.args)) {
+      if (event.args.includes("ctx")) ctxChanged = true;
+      event.args.forEach(push);
+    }
     else if (event.name === "CoreEvent" && event.args) send({ type: "event", event: event.args.event, args: event.args.args || null });
   };
   try {
@@ -270,7 +293,12 @@
         if (!watched.has(f)) { watched.add(f); push(f); }
       }
     },
-    async get({ field }) { return view(field, await core().getState(field)); },
+    async get({ field }) {
+      const state = await core().getState(field);
+      return view(field, field === "board" ? await withHidden(state) : state);
+    },
+    // Home's rows sent again: Customise Home changed which ones show
+    refreshHome() { push("board"); },
     // A model loaded straight into the core: the page itself doesn't move
     async load({ field, model, args }) {
       if (field === "board") homeOpen = false; // (until its first rows are asked for)

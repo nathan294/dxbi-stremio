@@ -26,6 +26,7 @@ final class Stremio {
     var forYou: ListRow?
     var airing: [Airing] = []
     var layout = HomeLayout()
+    private var arranged: String?
     var viewers: [Viewer] = []
     var viewer: Viewer?
 
@@ -110,6 +111,10 @@ final class Stremio {
         switch field {
         case "ctx":
             account = Account(data)
+            // Stremio's own order of Home's rows, changed here or on another device
+            let now = data["arranged"] as? String
+            if arranged != nil, now != arranged, ready { Task { await refreshLayout() } }
+            arranged = now
             profileSettings = data.object("settings") ?? [:]
         case "board":
             board = data
@@ -423,8 +428,31 @@ final class Stremio {
         let data: JSON = ["order": layout.order, "hidden": Array(layout.hidden), "names": layout.names]
         Task {
             await dx("homeLayout.save", data)
+            await ask("refreshHome")
             refreshExtras()
         }
+    }
+
+    /** Home arranged as in Stremio's own settings, read again from the account. False: there's nothing to read */
+    func importLayout() async -> Bool {
+        let done = await dx("homeLayout.importStremio") as? Bool ?? false
+        await ask("refreshHome")
+        await refreshLayout()
+        return done
+    }
+
+    /** The account read again: its rows may have been arranged on another device. True: they had */
+    func checkLayout() async -> Bool {
+        let changed = await dx("homeLayout.refresh") as? Bool ?? false
+        await refreshLayout()
+        return changed
+    }
+
+    private func refreshLayout() async {
+        guard let l = await dx("phone.layout") as? JSON else { return }
+        layout = HomeLayout(l)
+        rows = layout.arrange(allRows)
+        cache.set(Json.encode(l), forKey: "x.layout")
     }
 
     func chooseViewer(_ id: String) {

@@ -66,6 +66,8 @@ jobs:
         run: node tools/quick-play-test.mjs
       - name: Signed out, dx.bi starts with its addons (no keys)
         run: node tools/starter-addons-test.mjs
+      - name: Customise Home follows, imports and resets Stremio's order
+        run: node tools/home-layout-test.mjs
       - name: Times follow the device's clock
         run: node tools/device-clock-test.mjs
       - name: Anime links

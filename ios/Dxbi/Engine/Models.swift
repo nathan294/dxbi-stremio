@@ -489,6 +489,10 @@ struct HomeLayout {
     var order: [String] = []
     var hidden: Set<String> = []
     var names: [String: String] = [:]
+    /** It's the one in Stremio's own settings */
+    var shared = false
+    /** It isn't, but there's one there to import */
+    var stremio = false
 
     init() {}
     init(_ o: JSON?) {
@@ -496,6 +500,8 @@ struct HomeLayout {
         order = o.strings("order")
         hidden = Set(o.strings("hidden"))
         names = (o["names"] as? [String: Any])?.compactMapValues { $0 as? String } ?? [:]
+        stremio = o["stremio"] as? Bool ?? false
+        shared = o["shared"] as? Bool ?? false
     }
 
     /** Home's rows as the viewer arranged them: their order first, anything new after, hidden ones left out */
