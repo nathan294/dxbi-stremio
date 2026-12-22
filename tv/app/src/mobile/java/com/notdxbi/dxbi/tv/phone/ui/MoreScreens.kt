@@ -105,7 +105,7 @@ fun Choices(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 // Addons: installed, Official and Community, and adding one from a link
 
 @Composable
-fun AddonsScreen(stremio: Stremio) {
+fun AddonsScreen(stremio: Stremio, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var list by rememberSaveable { mutableStateOf(0) }
@@ -137,7 +137,7 @@ fun AddonsScreen(stremio: Stremio) {
     val loading = list != 0 && (remote == null || remote?.optString("state") == "Loading")
 
     Column(Modifier.fillMaxSize().background(Dx.Background).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        ScreenTitle("Addons") {
+        ScreenTitle("Addons", onBack) {
             IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, contentDescription = "Add from a link", tint = Dx.Text) }
         }
         Choices(listOf("Installed", "Official", "Community"), list) { list = it }

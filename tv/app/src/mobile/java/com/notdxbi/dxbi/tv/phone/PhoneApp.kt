@@ -31,14 +31,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -101,7 +101,7 @@ private enum class Tab(val route: String, val label: String, val on: ImageVector
     Search("search", "Search", Icons.Filled.Search, Icons.Outlined.Search),
     // (only with dx.bi settings → Library in the tab bar: Profile → Library otherwise)
     Library("library", "Library", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary),
-    Addons("addons", "Addons", Icons.Filled.Extension, Icons.Outlined.Extension),
+    Downloads("downloads", "Downloads", Icons.Filled.Download, Icons.Outlined.Download),
     Profile("profile", "Profile", Icons.Filled.Person, Icons.Outlined.Person),
 }
 
@@ -271,13 +271,13 @@ private fun Screens(stremio: Stremio) {
                         onOpen = { nav.openTitle(it) },
                     )
                 }
-                composable(Tab.Addons.route) { AddonsScreen(stremio) }
+                composable(Tab.Downloads.route) { com.notdxbi.dxbi.tv.phone.ui.DownloadsScreen(onBack = null) }
                 composable(Tab.Profile.route) {
                     ProfileScreen(
                         stremio,
                         onOpen = { nav.openTitle(it) },
                         onLibrary = { if (libraryTab) nav.switchTo(Tab.Library) else nav.navigate("library") },
-                        onDownloads = { nav.navigate("downloads") },
+                        onAddons = { nav.navigate("addons") },
                         onCustomiseHome = { nav.navigate("customise") },
                         onSettings = { nav.navigate("settings") },
                         onStremioSettings = { nav.navigate("playback") },
@@ -316,7 +316,7 @@ private fun Screens(stremio: Stremio) {
                         ?: if (type == "series") "Series" else if (type.isNotEmpty()) "Films" else "Browse"
                     DiscoverScreen(stremio, title, onBack = { nav.popBackStack() }, onOpen = { nav.openTitle(it) })
                 }
-                composable("downloads") { com.notdxbi.dxbi.tv.phone.ui.DownloadsScreen(onBack = { nav.popBackStack() }) }
+                composable("addons") { AddonsScreen(stremio, onBack = { nav.popBackStack() }) }
                 // (a tab of its own, or opened from Profile)
                 composable("library") { LibraryScreen(stremio, onBack = if (tab == Tab.Library) null else ({ nav.popBackStack() }), onOpen = { nav.openTitle(it) }) }
                 composable("customise") { CustomiseHomeScreen(stremio, onBack = { nav.popBackStack() }) }
