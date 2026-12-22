@@ -1,0 +1,110 @@
+name: Release
+
+# This fork's one-button release: Actions → Release → Run workflow. It raises the version, tests, builds
+# and signs dx.bi for Android phones and TVs, and publishes them. The apps then offer the update themselves.
+# (A release made here starts no other workflow: GitHub doesn't let a workflow's own token do that.)
+# Needs the secrets DXBI_TV_KEYSTORE_B64 and DXBI_TV_KEYSTORE_PASSWORD (see tv.yml).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, like 2.39.1 (empty: the next one)"
+        default: ""
+      notes:
+        description: "What changed (empty: the commits since the last release)"
+        default: ""
+      publish:
+        description: "Publish it (off: only build, the APKs stay on this run's page)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Version
+        id: version
+        env:
+          ASKED: ${{ inputs.version }}
+        run: |
+          now=$(sed -nE 's/.*@version +([0-9.]+).*/\1/p' dxbi.plugin.js | head -1)
+          next="$ASKED"
+          if [ -z "$next" ]; then
+            next="$now"
+            # (this version is out already: the one after it)
+            if git rev-parse -q --verify "refs/tags/v$now" >/dev/null; then next="${now%.*}.$(( ${now##*.} + 1 ))"; fi
+          fi
+          [[ "$next" =~ ^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || { echo "::error::$next isn't a version like 2.39.1 (each of the last two up to 99)"; exit 1; }
+          if git rev-parse -q --verify "refs/tags/v$next" >/dev/null; then echo "::error::v$next is already released"; exit 1; fi
+          sed -i -E "0,/@version +[0-9.]+/s//@version $next/" dxbi.plugin.js
+          node tools/bundle-theme.mjs
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Test
+        run: |
+          for t in integrity quick-play engine-contract starter-addons metadata-language subtitle-drop anime-links party-roles viewer-merge viewer-claim viewer-progress; do
+            echo "::group::$t"; node "tools/$t-test.mjs"; echo "::endgroup::"
+          done
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.DXBI_TV_KEYSTORE_B64 }}
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "::error::The secret DXBI_TV_KEYSTORE_B64 isn't set"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/dxbi-tv.jks"
+
+      - name: Build
+        working-directory: tv
+        env:
+          DXBI_TV_KEYSTORE: ${{ runner.temp }}/dxbi-tv.jks
+          DXBI_TV_KEYSTORE_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+          DXBI_TV_KEY_ALIAS: dxbi-tv
+          DXBI_TV_KEY_PASSWORD: ${{ secrets.DXBI_TV_KEYSTORE_PASSWORD }}
+        run: |
+          ./gradlew testMobileReleaseUnitTest assembleTvRelease assembleMobileRelease --no-daemon
+          cp app/build/outputs/apk/tv/release/app-tv-release.apk ../dxbi-tv.apk
+          cp app/build/outputs/apk/mobile/release/app-mobile-release.apk ../dxbi-mobile.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dxbi-android
+          path: |
+            dxbi-tv.apk
+            dxbi-mobile.apk
+
+      - name: Publish
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dxbi.plugin.js app/version app/package.json
+          git diff --cached --quiet || git commit -m "$VERSION"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          if [ -n "$NOTES" ]; then set -- --notes "$NOTES"; else
+            last=$(gh release list --limit 1 --json tagName -q '.[0].tagName')
+            set -- --notes "$(git log --no-merges --format='- %s' ${last:+$last..}HEAD | head -20)"
+          fi
+          gh release create "v$VERSION" dxbi-mobile.apk dxbi-tv.apk dxbi.plugin.js --target "$(git rev-parse HEAD)" --title "dx.bi fork $VERSION" "$@"

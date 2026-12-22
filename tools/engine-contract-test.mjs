@@ -31,13 +31,13 @@ function block(text, opening, multiline = false) {
 // 1. dx.bi's features the native screens call through window.__dxbi (the engine's "dx" op)
 const api = block(plugin, "  const api = {");
 for (const name of ["settings", "viewers", "whoIsWatching", "homeLayout", "episodes", "calendarFill", "skipSegments",
-  "openTrailer", "partyInfo", "partyLeave", "quickPlayNext", "streamHints", "titleColourOf"]) {
+  "openTrailer", "partyInfo", "partyLeave", "quickPlayNext", "streamHints", "titleColourOf", "playerLanguages", "nextInLanguage"]) {
   assert.match(api, new RegExp(`\\n\\s+(async\\s+)?${name}\\b`), `plugin api still has ${name}`);
 }
 assert.match(plugin, /window\.__dxbi = api/, "the api is window.__dxbi");
 // the phone app's own entry (Home's billboard and rows as data), and what it builds on
 const phone = block(api, "    phone: {");
-for (const name of ["billboard", "myList", "forYou", "airing", "layout", "viewers", "reviews", "streams", "play"]) {
+for (const name of ["billboard", "myList", "forYou", "airing", "layout", "viewers", "reviews", "streams", "play", "langUse", "langOpen", "langView", "langDone"]) {
   assert.match(phone, new RegExp(`\\n\\s+(async\\s+)?${name}\\(`), `api.phone.${name}`);
 }
 assert.match(phone, /async streams\(field = "meta_details"\)/, "phone streams can read a separate Stremio detail model");
@@ -45,7 +45,8 @@ assert.match(phone, /this\.libraryStreams\(state, items\)/, "regular detail stre
 assert.match(phone, /\n\s+async libraryLink\(/, "a library file plays through a player link");
 for (const [owner, method] of [["hero", "load"], ["hero", "background"], ["myList", "groups"], ["forYou", "seed"], ["forYou", "saved"], ["forYou", "load"],
   ["episodes", "refresh"], ["homeLayout", "data"], ["homeLayout", "save"], ["viewers", "current"], ["viewers", "list"], ["viewers", "select"],
-  ["reviews", "load"], ["reviews", "wikipedia"], ["reviews", "tmdb"], ["quickPlay", "memory"], ["quickPlay", "play"], ["streamChoice", "choose"], ["streamChoice", "spares"]]) {
+  ["reviews", "load"], ["reviews", "wikipedia"], ["reviews", "tmdb"], ["quickPlay", "memory"], ["quickPlay", "play"], ["streamChoice", "choose"], ["streamChoice", "spares"],
+  ["playSheet", "session"], ["playLang", "player"], ["playLang", "tracks"], ["quickPlay", "nextLink"]]) {
   assert.match(block(plugin, `  const ${owner} = {`), new RegExp(`\\n    (async )?${method}\\(`), `${owner}.${method} (used by api.phone or the phone app)`);
 }
 console.log("PASS the plugin's api has what the phone app calls");

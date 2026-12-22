@@ -1,3 +1,7 @@
+> **This is a modified version** of [notdxbi/dxbi-stremio](https://github.com/notdxbi/dxbi-stremio), kept by nathan294 since December 2026. It adds a panel to choose voices and subtitles when you press Play or Download.
+> Android phone: [dxbi-mobile.apk](https://github.com/nathan294/dxbi-stremio/releases/latest/download/dxbi-mobile.apk) · Android TV: [dxbi-tv.apk](https://github.com/nathan294/dxbi-stremio/releases/latest/download/dxbi-tv.apk). They install beside the official apps.
+> Everything below is the original README: its links go to the official version.
+
 <p align="center">
   <img src="screenshots/banner.jpg" alt="DX.BI" width="100%">
 </p>

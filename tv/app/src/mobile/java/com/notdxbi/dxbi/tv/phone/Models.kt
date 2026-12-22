@@ -197,6 +197,30 @@ data class StreamChoices(val justPlay: Boolean, val settled: Boolean, val videoI
     }
 }
 
+/** One choice in dx.bi's languages panel: [note] is the best quality it comes in */
+data class LanguageOption(val value: String, val label: String, val note: String, val on: Boolean) {
+    companion object {
+        fun from(o: JSONObject) = LanguageOption(o.optString("value"), o.optString("label"), o.optString("note"), o.optBoolean("on"))
+    }
+}
+
+/** What the panel shows (the plugin's playSheet decides it all): the choices, and the release they lead to */
+data class LanguageChoices(
+    val audio: List<LanguageOption>, val subs: List<LanguageOption>, val quality: List<LanguageOption>, val more: Boolean,
+    val loading: Boolean, val ready: Boolean, val title: String, val detail: String,
+) {
+    companion object {
+        fun from(o: JSONObject) = LanguageChoices(
+            o.optJSONArray("audio").objects().map(LanguageOption::from), o.optJSONArray("subs").objects().map(LanguageOption::from),
+            o.optJSONArray("quality").objects().map(LanguageOption::from), o.optBoolean("more"),
+            o.optBoolean("loading"), o.optBoolean("ready"), o.optString("title"), o.optString("detail"),
+        )
+    }
+}
+
+/** For one title: whether dx.bi's panel is used at all, whether Play asks, and what plays when it doesn't ("VO · French subtitles") */
+data class LanguageUse(val on: Boolean, val ask: Boolean, val say: String)
+
 data class StreamGroup(val addon: String, val state: Load, val streams: List<Stream>)
 
 data class Details(

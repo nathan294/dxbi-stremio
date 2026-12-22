@@ -211,6 +211,20 @@ class Stremio(context: Context, val engine: Engine, private val scope: Coroutine
     /** The open title's streams, described by dx.bi, with Just press Play's pick */
     suspend fun streams(): StreamChoices? = (dx("phone.streams") as? JSONObject)?.let(StreamChoices::from)
 
+    /** dx.bi's voices and subtitles panel for a title: does Play ask, and what does it play otherwise */
+    suspend fun languageUse(type: String, id: String): LanguageUse =
+        (dx("phone.langUse", type, id) as? JSONObject)?.let { LanguageUse(it.optBoolean("on"), it.optBoolean("ask"), it.optString("say")) } ?: LanguageUse(on = false, ask = false, say = "")
+
+    /** Opens that panel for one film or episode ([quality]: to download it), then [languages] reads it again, after a tap or not */
+    suspend fun openLanguages(type: String, id: String, videoId: String, quality: String = ""): LanguageChoices? =
+        (dx("phone.langOpen", type, id, videoId, quality) as? JSONObject)?.let(LanguageChoices::from)
+
+    suspend fun languages(row: String? = null, value: String = ""): LanguageChoices? =
+        (if (row == null) dx("phone.langView") else dx("phone.langView", row, value)).let { it as? JSONObject }?.let(LanguageChoices::from)
+
+    /** Keeps what was chosen for this title (a series: for its next episodes too) */
+    suspend fun keepLanguages(id: String) { dx("phone.langDone", id) }
+
     /**
      * Plays one of [streams] (dx.bi keeps the next best ready in case it won't play): in dx.bi's
      * player, another app, on a Chromecast (where Play goes anyway while one is connected) or as a download

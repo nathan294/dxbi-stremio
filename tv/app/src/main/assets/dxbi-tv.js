@@ -572,7 +572,8 @@
   // only gets what had arrived by the hand-off (the desktop's list keeps filling in). Wait (up to
   // [ms]) for one in the start language, and for the list to stop growing, so a slower addon's
   // languages (a Bulgarian-only addon, say) make it into the subtitles menu too
-  async function subtitlesSoon(state, language, hash, ms) {
+  // ([asked]: the viewer chose this language for the title, so a slow addon gets longer to start)
+  async function subtitlesSoon(state, language, hash, ms, asked = false) {
     const subs = (s) => (s && s.subtitles || []).filter((x) => x && x.url);
     const has = (s) => !language || subs(s).some((x) => sameLanguage(x.lang, language));
     const until = Date.now() + ms;
@@ -582,7 +583,7 @@
       // (settled: the start language is there and nothing new came for a while)
       // (none at all after 2 s: no subtitle addons to wait for)
       if (has(state) && count > 0 && Date.now() - changed >= 1500) break;
-      if (count === 0 && Date.now() - changed >= 2000) break;
+      if (count === 0 && Date.now() - changed >= (asked ? 5000 : 2000)) break;
       await new Promise((r) => setTimeout(r, 250));
       const next = await playerState();
       if (next) state = next;
@@ -595,21 +596,22 @@
   // Addons can offer hundreds of subtitle files: keep up to three in the start language and English
   // and two in every other language (so every language is there, as on the desktop: a cap on the
   // total used to drop whole languages), the start language and English first. The first in the
-  // start language is marked to switch on as the video starts
-  async function pickSubtitles(list, language) {
+  // start language is marked to switch on as the video starts. [score]: how well a subtitle suits this
+  // release (its timing follows it), below 0 for one that must not start by itself
+  async function pickSubtitles(list, language, score = () => 0) {
     const preferred = language || (await profileSettings()).subtitlesLanguage || "";
     const rank = (lang) => (sameLanguage(lang, preferred) ? 0 : /^(eng|en)$/.test(lang) ? 1 : 2);
     const count = {};
     const out = [];
     let started = false;
-    for (const sub of list.filter((x) => x && x.url).sort((a, b) => rank(a.lang || "") - rank(b.lang || ""))) {
+    for (const sub of list.filter((x) => x && x.url).sort((a, b) => rank(a.lang || "") - rank(b.lang || "") || score(b) - score(a))) {
       const lang = sub.lang || "";
       if ((count[lang] || 0) >= (rank(lang) < 2 ? 3 : 2)) continue;
       count[lang] = (count[lang] || 0) + 1;
       // "English", "English 2", "English 3"
       // (where it came from: the stream's own, or a subtitle addon's search by title, which may not fit this release)
       const pick = { url: sub.url, lang, label: subtitleLabel(lang) + (count[lang] > 1 ? ` ${count[lang]}` : ""), source: sub.source || "addon" };
-      if (language && !started && sameLanguage(lang, language)) pick.start = started = true;
+      if (language && !started && sameLanguage(lang, language) && score(sub) >= 0) pick.start = started = true;
       out.push(pick);
       if (out.length >= 120) break;
     }
@@ -761,13 +763,20 @@
     const episode = video && video.season != null ? `S${video.season} E${video.episode}${video.title || video.name ? ` · ${video.title || video.name}` : ""}` : "";
 
     const profile = await profileSettings();
-    const subtitleLanguage = await startSubtitleLanguage();
-    // Skip intro / recap / credits: the times dx.bi has for this episode (looked up while the player
-    // gets ready, never holding it up for long). Meanwhile the subtitle addons get a moment to answer
+    // The voices and subtitles chosen for this title (dx.bi's panel, or its Language and subtitles setting)
     const metaPath = state.selected.metaRequest && state.selected.metaRequest.path;
     const dx = window.__dxbi;
-    const [withSubtitles, skips] = await Promise.all([
-      subtitlesSoon(state, subtitleLanguage, hash, 4000),
+    const chosen = dx && dx.playerLanguages && metaPath && videoId
+      ? await dx.playerLanguages(metaPath.type, metaPath.id, videoId, stream).catch(() => null)
+      : null;
+    const languages = chosen && chosen.tracks;
+    const subtitleLanguage = languages ? languages.subs : await startSubtitleLanguage();
+    // Skip intro / recap / credits: the times dx.bi has for this episode (looked up while the player
+    // gets ready, never holding it up for long). Meanwhile the subtitle addons get a moment to answer
+    const asked = !!(languages && languages.subs);
+    const [withSubtitles, releases, skips] = await Promise.all([
+      subtitlesSoon(state, subtitleLanguage, hash, asked ? 7000 : 4000, asked),
+      chosen ? Promise.race([chosen.names, new Promise((r) => setTimeout(() => r(new Map()), 7000))]) : null,
       dx && dx.skipSegments && videoId
         ? Promise.race([dx.skipSegments(meta.type || (metaPath && metaPath.type), meta.id || (metaPath && metaPath.id), videoId).catch(() => []), new Promise((r) => setTimeout(() => r([]), 4000))])
         : [],
@@ -777,7 +786,7 @@
     const subtitles = await pickSubtitles([
       ...(stream.subtitles || []).map((s) => ({ ...s, source: "stream" })),
       ...(withSubtitles.subtitles || []).map((s) => ({ ...s, source: "addon" })),
-    ], subtitleLanguage);
+    ], subtitleLanguage, chosen ? (sub) => (sub.source === "stream" ? 1 : chosen.score(sub, releases)) : undefined);
     // (where the end credits start, in seconds: stopped past there counts as finished)
     const credits = (skips || []).find((s) => s && s.type === "credits");
     handoff = { hash, videoId, started: Date.now(), creditsAt: credits && credits.start > 0 ? credits.start : 0 };
@@ -794,7 +803,9 @@
       accent: await accentFor(meta),
       next: nextLink(state) ? { title: nextTitle(state.nextVideo), thumbnail: state.nextVideo.thumbnail || "" } : null,
       upNext: (dx && dx.settings && dx.settings.upNext) || "10",
-      audioLanguage: profile.audioLanguage || "",
+      audioLanguage: (languages && languages.audio) || profile.audioLanguage || "",
+      // (which tracks to start: StartTracks.kt)
+      languages,
       // (empty: subtitles start off)
       subtitleLanguage,
       // Stremio's subtitle settings (Settings → Player), drawn the same way by the native player
@@ -918,6 +929,11 @@
     const dx = window.__dxbi;
     const sel = state && state.selected;
     const mp = sel && sel.metaRequest && sel.metaRequest.path;
+    // (in the languages chosen for this series, when they were)
+    if (dx && dx.nextInLanguage && mp && state.nextVideo) {
+      const link = await Promise.race([dx.nextInLanguage(mp.type, mp.id, state.nextVideo.id, sel.stream), new Promise((r) => setTimeout(r, 14000))]).catch(() => "");
+      if (link) return link.startsWith("#") ? link : `#${link}`;
+    }
     if (dx && dx.findStream && mp && state.nextVideo) {
       const media = { type: mp.type, metaId: mp.id, videoId: state.nextVideo.id, hints: dx.streamHints(sel.stream) };
       const found = await Promise.race([dx.findStream(media, () => true), new Promise((r) => setTimeout(r, 8000))]).catch(() => null);

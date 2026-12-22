@@ -97,6 +97,8 @@ fun sizeText(bytes: Long): String = when {
  */
 class Downloader(private val stremio: Stremio, private val context: Context, private val launch: (suspend () -> Unit) -> Unit) {
     var asking by mutableStateOf<Ask?>(null)
+    /** The voices and subtitles (and quality) being asked for */
+    var askingLanguages by mutableStateOf<Ask?>(null)
     var busy by mutableStateOf<String?>(null)
     var onChoose: (String) -> Unit = {}
     var askNotifications: () -> Unit = {}
@@ -108,11 +110,20 @@ class Downloader(private val stremio: Stremio, private val context: Context, pri
         if (todo.isEmpty()) { Toast.makeText(context, "Already downloaded", Toast.LENGTH_SHORT).show(); return }
         val ask = Ask(type, metaId, todo, title, detail)
         val saved = Downloads.settings.value.quality
-        if (saved != "ask") start(ask, saved) else asking = ask
+        launch {
+            val use = stremio.languageUse(type, metaId)
+            when {
+                // (nothing left to ask: a series whose languages are known, with a quality to always use)
+                use.on && (saved == "ask" || use.ask) -> askingLanguages = ask
+                saved != "ask" -> start(ask, saved)
+                else -> asking = ask
+            }
+        }
     }
 
     fun start(ask: Ask, quality: String) {
         asking = null
+        askingLanguages = null
         if (quality == "choose") { onChoose(ask.videoIds.first()); return }
         askNotifications()
         launch {
@@ -149,6 +160,17 @@ fun rememberDownloader(stremio: Stremio): Downloader {
         ) notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
     d.asking?.let { ask -> QualityDialog(ask, canChoose = ask.videoIds.size == 1, onDismiss = { d.asking = null }) { q -> d.start(ask, q) } }
+    d.askingLanguages?.let { ask ->
+        LanguageSheet(
+            stremio, ask.type, ask.metaId, ask.videoIds.first(), "Download ${ask.title}", ask.detail,
+            quality = Downloads.settings.value.quality.takeIf { it != "ask" } ?: "1080",
+            onList = if (ask.videoIds.size == 1) ({ d.start(ask, "choose") }) else null,
+            onDismiss = { d.askingLanguages = null },
+        ) { quality, always ->
+            if (always) Downloads.setQuality(context, quality)
+            d.start(ask, quality)
+        }
+    }
     return d
 }
 

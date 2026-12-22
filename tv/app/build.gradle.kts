@@ -21,6 +21,8 @@ fun signingValue(key: String, env: String): String? = keystoreProps.getProperty(
 // Where the app looks for its updates: the repository it was built from (GitHub Actions says which), so
 // a fork's TVs follow the fork's own releases rather than being offered builds signed with another key
 val updateRepo = System.getenv("DXBI_UPDATE_REPO") ?: System.getenv("GITHUB_REPOSITORY") ?: "notdxbi/dxbi-stremio"
+// A fork's apps install beside the official ones (Android won't replace an app signed with another key)
+val fork = updateRepo != "notdxbi/dxbi-stremio"
 
 android {
     namespace = "com.notdxbi.dxbi.tv"
@@ -28,6 +30,8 @@ android {
 
     defaultConfig {
         applicationId = "com.notdxbi.dxbi.tv"
+        if (fork) applicationIdSuffix = ".fork"
+        manifestPlaceholders["appLabel"] = if (fork) "dx.bi fork" else "dx.bi"
         minSdk = 24
         targetSdk = 35
         versionName = dxbiVersion

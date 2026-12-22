@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.39.0
+
+- **Choose the voices and subtitles when you press Play or Download**, on Android phones, TVs and computers. The panel lists the languages your addons really have for that title, with the original one marked (VO), then picks the best release for your choice and starts the right audio and subtitle tracks. A film asks each time with your last answer ready, a series asks once and keeps it for the next episodes. Settings → Language and subtitles can also always use VOSTFR, or go back to any language.
+- **The right release, not only the sharpest.** A release in another language is never picked, a French dub isn't mistaken for the original, forced subtitles (signs only) never start by themselves, and among addon subtitles the ones made for the same release come first.
+- **Just press Play is now on by default.**
+
 ## 2.38.11
 
 - **Stream filters hide what they should.** With clean stream rows on, picking 1080p updated the count ("12 of 22") but 4K, HDR and Dolby Vision streams stayed in the list on Stremio's grouped stream panel. Filtered streams now really disappear, for every filter (quality, source, provider, language, HDR, cached). Thanks to 2rakam9harf for the fix and its test (#135).

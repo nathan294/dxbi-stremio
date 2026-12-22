@@ -304,9 +304,11 @@ class PlayerActivity : AppCompatActivity() {
         // (Settings → Player), when they have it
         val audioLanguage = stream.optString("audioLanguage").ifEmpty { null }
         val subtitleLanguage = stream.optString("subtitleLanguage").ifEmpty { null }
+        // Voices and subtitles chosen in dx.bi's panel: the exact tracks, once the file's are known
+        var startWith = StartTracks.Wanted.from(stream.optJSONObject("languages"))
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .setPreferredTextLanguage(subtitleLanguage)
+            .setPreferredTextLanguage(if (startWith == null) subtitleLanguage else null)
             .setSelectUndeterminedTextLanguage(false)
             .apply { if (audioLanguage != null) setPreferredAudioLanguage(audioLanguage) }
             .build()
@@ -317,7 +319,7 @@ class PlayerActivity : AppCompatActivity() {
                 val s = list.optJSONObject(i) ?: continue
                 val subUrl = s.optString("url").takeIf { it.isNotEmpty() } ?: continue
                 subtitles += MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                    .setId(extras?.subtitleId(s.optString("source", "addon"), i))
+                    .setId(extras?.subtitleId(s.optString("source", "addon"), i) ?: "${s.optString("source", "addon")}:$i")
                     .setMimeType(subtitleMime(subUrl))
                     .setLanguage(s.optString("lang").ifEmpty { null })
                     .setLabel(s.optString("label").ifEmpty { s.optString("lang") })
@@ -339,6 +341,15 @@ class PlayerActivity : AppCompatActivity() {
             // A subtitle switched on mid-line only shows from its next line: a seek to where we are
             // brings the current one up straight away
             override fun onTracksChanged(tracks: Tracks) {
+                startWith?.takeIf { tracks.groups.isNotEmpty() }?.let { w ->
+                    startWith = null
+                    StartTracks.apply(exo, tracks, w).takeIf { it.isNotEmpty() }?.let { missing ->
+                        seekFlash.text = missing
+                        seekFlash.visibility = View.VISIBLE
+                        handler.removeCallbacks(hideToast)
+                        handler.postDelayed(hideToast, 4500)
+                    }
+                }
                 val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { g -> (0 until g.length).filter { g.isTrackSelected(it) }.map { i -> g.getTrackFormat(i).id } }
                 if (text.isNotEmpty() && text != lastText) exo.seekTo(exo.currentPosition)
                 lastText = text

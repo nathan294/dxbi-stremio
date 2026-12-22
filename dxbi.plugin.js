@@ -1,9 +1,9 @@
 /**
  * @name dx.bi
  * @description Netflix-style Stremio: billboard, carousels and hover previews, reviews and ratings, skip intro and up next, a better player, watch parties and more. The dx.bi look is built in.
- * @version 2.38.11
+ * @version 2.39.0
  * @author dx.bi
- * @updateUrl https://raw.githubusercontent.com/notdxbi/dxbi-stremio/main/dxbi.plugin.js
+ * @updateUrl https://raw.githubusercontent.com/nathan294/dxbi-stremio/main/dxbi.plugin.js
  */
 // dx.bi — Copyright (C) 2026 dx.bi. Free software under the GNU General Public License, version 3
 // or later (see LICENSE and NOTICE.md at github.com/notdxbi/dxbi-stremio). Versions up to 2.15.9: MIT.
@@ -19,7 +19,7 @@
   // Stremio Enhanced loads each plugin as <script id="<file name>">, which tells us our settings key
   const SCRIPT_ID = (document.currentScript && document.currentScript.id) || "dxbi.plugin.js";
   const PLUGIN_KEY = SCRIPT_ID.replace(/\.plugin\.js$/, "");
-  const PLUGIN_VERSION = "2.38.11"; // kept in step with @version by tools/bundle-theme.mjs
+  const PLUGIN_VERSION = "2.39.0"; // kept in step with @version by tools/bundle-theme.mjs
   // Recent messages and errors, kept for problem reports (see `report`)
   const recent = { logs: [], errors: [] };
   const remember = (list, text) => {
@@ -133,9 +133,10 @@
     preloadNext: true,
     liteMode: "auto",
     forYou: true,
-    quickPlay: false,
+    quickPlay: true,
     quickPlayMemory: "series",
     quickPlayQuality: "best",
+    quickPlayVersion: "ask",
     quickPlayFallback: "best",
     streamRows: true,
     watchedTitles: "show",
@@ -207,6 +208,7 @@
     { key: "quickPlay", type: "toggle", label: "Just press Play", description: "Play and episode clicks start the best stream straight away, and dx.bi remembers what you choose. Skips streams that would start a new debrid download.", defaultValue: DEFAULTS.quickPlay },
     { key: "quickPlayMemory", type: "select", label: "Remember my stream choice", defaultValue: DEFAULTS.quickPlayMemory, options: [{ label: "For each series", value: "series" }, { label: "Everywhere", value: "global" }] },
     { key: "quickPlayQuality", type: "select", label: "Highest quality to pick", defaultValue: DEFAULTS.quickPlayQuality, options: [{ label: "Best available", value: "best" }, { label: "4K", value: "2160" }, { label: "1080p", value: "1080" }, { label: "720p", value: "720" }] },
+    { key: "quickPlayVersion", type: "select", label: "Language and subtitles", description: "Ask lets you choose the voices (VO marks the original ones) and the subtitles when you press Play or Download: every time for a film, once for a series. The matching release is picked, and the player starts those tracks.", defaultValue: DEFAULTS.quickPlayVersion, options: [{ label: "Ask me", value: "ask" }, { label: "Original voices, French subtitles (VOSTFR)", value: "vostfr" }, { label: "Any", value: "any" }] },
     { key: "quickPlayFallback", type: "select", label: "If my usual stream is missing", defaultValue: DEFAULTS.quickPlayFallback, options: [{ label: "Play the next best", value: "best" }, { label: "Show me the list", value: "ask" }] },
     { key: "streamRows", type: "toggle", label: "Clean stream list", description: "Shows each stream as a simple row: quality, source, size and whether it's ready to play.", defaultValue: DEFAULTS.streamRows },
     { key: "builtInTheme", type: "toggle", label: "dx.bi look built in", description: `Use the dx.bi theme without installing it separately. Steps aside by itself when you apply another theme in Settings → ${SETTINGS_SECTION} → Themes.`, defaultValue: DEFAULTS.builtInTheme },
@@ -445,7 +447,7 @@
     ["Home", ["myList", "forYou", "videoRowsOnly", "billboard", "billboardSource", "billboardInterval", "newEpisodes", "airingRow", "whoIsWatching"]],
     ["Hover cards & trailers", ["previews", "trailers", "trailerDelay"]],
     ["Browsing & library", ["watchedTitles", "librarySort", "streamRows", "streamTools", "addonTools", "watchStats", "reviews", "tmdbKey", "mdblistKey", "profileSync"]],
-    ["Player", ["quickPlay", "quickPlayMemory", "quickPlayQuality", "quickPlayFallback", "tvTorrents", "playerExtras", "remainingTime", "playerClock", "seekPreviews", "enhance", "pictureSound", "streamStats", "rememberPlayback", "playerKeys", "pip", "externalPlayer", "convertVideo"]],
+    ["Player", ["quickPlay", "quickPlayMemory", "quickPlayQuality", "quickPlayVersion", "quickPlayFallback", "tvTorrents", "playerExtras", "remainingTime", "playerClock", "seekPreviews", "enhance", "pictureSound", "streamStats", "rememberPlayback", "playerKeys", "pip", "externalPlayer", "convertVideo"]],
     ["Subtitles", ["subtitleStyle", "subtitleFont", "subtitleCustomFont", "subtitlesStart", "hdrSubtitles"]],
     ["Episodes & skipping", ["skipButtons", "autoSkip", "upNext", "preloadNext", "fillerGuide", "skipFiller"]],
     ["Watch party", ["watchParty", "partyFollow", "partyActivity", "partySounds"]],
@@ -2447,6 +2449,7 @@
       // Stremio picks the next title by checking what's on screen at each spot: the shield steps
       // aside until it has looked (its handler may run after any of ours, so wait for the next
       // task), and is back before the pointer's hover is next updated
+      if (playSheet.el && playSheet.el._key(e)) return;
       const entering = !this.on;
       if (entering) this.enter();
       this.clear();
@@ -4125,6 +4128,13 @@
     [/\brussian\b/i, "Russian"], [/\bhindi\b/i, "Hindi"], [/\bjapanese\b/i, "Japanese"], [/\bkorean\b/i, "Korean"],
     [/\bportugu[eê]se?\b/i, "Portuguese"], [/\bpolish\b/i, "Polish"], [/\bturkish\b/i, "Turkish"], [/\barabic\b/i, "Arabic"],
   ];
+  // The languages titles are made in, by ISO 639-1 code, named as above
+  const LANG_NAMES = {
+    en: "English", fr: "French", ja: "Japanese", ko: "Korean", es: "Spanish", it: "Italian", de: "German", pt: "Portuguese", ru: "Russian",
+    zh: "Chinese", hi: "Hindi", da: "Danish", sv: "Swedish", no: "Norwegian", fi: "Finnish", pl: "Polish", tr: "Turkish", nl: "Dutch",
+    ar: "Arabic", th: "Thai", he: "Hebrew", fa: "Persian", uk: "Ukrainian", cs: "Czech", hu: "Hungarian", el: "Greek", ro: "Romanian",
+    id: "Indonesian", vi: "Vietnamese",
+  };
   const QUALITY_LABEL = { 2160: "4K", 1440: "1440p", 1080: "1080p", 720: "720p", 480: "SD", 0: "Unknown" };
   const SOURCE_RANK = { Remux: 4, BluRay: 3, WEB: 2, HDTV: 1, Other: 0, CAM: -10 };
   const SORTS = [
@@ -4183,7 +4193,45 @@
     const site = (/(?:⚙\uFE0F?|🔎)\s*([^\s\n]+)/u.exec(all) || [])[1] || "";
     const codec = /\b(?:x265|h\.?265|hevc)\b/i.test(all) ? "HEVC" : /\bav1\b/i.test(all) ? "AV1" : /\b(?:x264|h\.?264|avc)\b/i.test(all) ? "H.264" : "";
 
-    return { provider, site, codec, instant, pending, lesser, res, hdr, dv, size, seeds, source, langs: [...langs] };
+    return { provider, site, codec, instant, pending, lesser, res, hdr, dv, size, seeds, source, langs: [...langs], ...describeVersion(all) };
+  }
+
+  // What a release says about French: subtitles (VOSTFR), a dub (VFF, VFQ, TRUEFRENCH…), several
+  // audio tracks (MULTi, which on French releases means the original and the dub)
+  const SUB_WORDS = {};
+  for (const [code, words] of Object.entries({
+    fr: "fr fre fra french vf vff", en: "en eng english e", it: "ita italian", de: "ger deu german", es: "spa esp spanish castellano", pt: "por ptbr portuguese",
+    ru: "rus russian", uk: "ukr", pl: "pl pol polish", nl: "nl dut nld dutch", ja: "jpn jap japanese", ko: "kor korean", ar: "ara arabic", tr: "tur turkish",
+    sv: "swe", no: "nor", da: "dan", fi: "fin", cs: "cze ces", hu: "hun", el: "gre ell greek", ro: "rum ron", he: "heb", hi: "hin hindi", zh: "chi zho chinese",
+  })) for (const w of words.split(" ")) SUB_WORDS[w] = code;
+
+  function describeVersion(all) {
+    const text = all.replace(/_/g, " ");
+    // Language words count after the year, episode or quality: "The French Dispatch" isn't a dub
+    const tags = text.split("\n").map((line) => {
+      const m = /\b(?:(?:19|20)\d{2}|S\d{1,2}(?:[ .]?E\d+)?|\d{3,4}p)\b/i.exec(line);
+      return m ? line.slice(m.index) : line;
+    }).join("\n");
+    const SUBS = /\bvost(?:fr|f)?\b|\bsub[ .-]?french\b|\bsub(?:s|bed|titles?)?[ .:([-]+(?:[a-z]{2,8}[ .,/+&-]+){0,6}(?:fr|fre|fra|french|vff?)\b/i;
+    const frSubs = SUBS.test(tags) || /\bvostfr\b/i.test(text);
+    const heard = tags.replace(SUBS, " ").replace(/\bfrench[ .-]?subs?\b/gi, " ");
+    // "Sub Ita Eng", "Subs (Rus Ukr Eng)", "EngSubs", "ESub"
+    const subs = new Set(frSubs ? ["fr"] : []);
+    for (const m of tags.matchAll(/\bsub(?:s|bed|titles?)?[ .:([-]+((?:[a-z]{2,10}[ .,/+&-]+){0,9}[a-z]{2,10})/gi)) {
+      for (const w of m[1].toLowerCase().split(/[^a-z]+/)) {
+        if (!SUB_WORDS[w]) break;
+        subs.add(SUB_WORDS[w]);
+      }
+    }
+    for (const m of tags.matchAll(/\b([a-z]+?)[ .-]?subs?\b/gi)) if (SUB_WORDS[m[1].toLowerCase()]) subs.add(SUB_WORDS[m[1].toLowerCase()]);
+    return {
+      frSubs,
+      subs: [...subs],
+      quebec: /\bvfq\b/i.test(heard) && !/\b(?:vff|vf2|vfi|truefrench)\b/i.test(heard),
+      frAudio: /\b(?:vff|vfq|vf2|vfi|vof|vf|truefrench|french|fre|fra)\b/i.test(heard) || (!frSubs && /\u{1F1EB}\u{1F1F7}/u.test(all)),
+      multi: /\bmulti(?:\d|[ .-]?audio|[ .-]?lang\w*)?\b(?![ .-]*(?:e?subs?\b|sous))/i.test(tags) || /\bdual[ .-]?audio\b/i.test(tags),
+      multiSubs: /\bm(?:ulti)?[ .-]?e?subs?\b/i.test(tags),
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -4301,50 +4349,156 @@
       return (d.instant ? 1e5 : 0) + d.res * 10 + (d.dv ? 1 : d.hdr ? 2 : 0) + (this.SOURCE[d.source] || 0) - (d.lesser ? 15000 : 0);
     },
 
-    best(list) {
-      return [...list].sort((a, b) => this.rank(b.d) - this.rank(a.d) || b.d.seeds - a.d.seeds)[0];
+    // The languages a release is spoken in: code → is it sure? ("vo" stands for an original language
+    // nobody could tell us). A long row of flags is often its subtitles, so that's only a maybe
+    voices(d, original = []) {
+      const vo = original[0] || "vo";
+      const out = new Map();
+      const listed = d.langs.filter((l) => l !== NOT_LISTED && l !== "Multi audio" && l !== "Dual audio");
+      const sure = d.multi || listed.length <= 3;
+      for (const [code, name] of Object.entries(LANG_NAMES)) if (code !== "fr" && listed.some((l) => l.startsWith(name))) out.set(code, sure);
+      if (d.frAudio) out.set("fr", sure);
+      if (!out.size || d.multi || (vo === "vo" && out.has("en"))) out.set(vo, true);
+      return out;
+    },
+
+    // How well a release fits. want: { original: ["en"] or [], audio: "vo" or a code, subs: a code or null }.
+    // 3 has the voices and the subtitles, 2 may have them, 1 has the voices only (subtitles come from
+    // an addon), 0 doesn't say, -1 is in other languages
+    fit(d, { original = [], audio = "vo", subs = "fr" } = {}) {
+      const vo = original[0] || "vo";
+      const code = audio === "vo" ? vo : audio;
+      const voices = this.voices(d, original);
+      if (!voices.has(code)) return code === vo && voices.has("en") ? 0 : -1;
+      if (!subs || subs === code) return voices.get(code) ? 3 : 2;
+      if (d.subs.includes(subs) || voices.has(subs)) return 3;
+      return d.multiSubs ? 2 : 1;
+    },
+
+    // The rank for that: ready to play, then a torrent with enough people sharing it, then the fit,
+    // and only then quality. -1 for a release in other languages, which is never picked
+    fitRank(d, want) {
+      const fit = this.fit(d, want);
+      if (fit < 0) return -1;
+      return (d.instant ? 1e7 : 0) + (d.instant || d.seeds < 0 || d.seeds >= 5 ? 5e6 : 0) + fit * 1e6 + this.rank(d) -
+        (want.audio === "fr" && d.quebec ? 3e5 : 0);
+    },
+
+    // What's wanted for the title on screen, for the list's own "best" mark
+    wanted: null,
+    listRank(d) {
+      return this.wanted ? this.fitRank(d, this.wanted) : this.rank(d);
+    },
+
+    best(list, want = null) {
+      const rank = (d) => (want ? this.fitRank(d, want) : this.rank(d));
+      return [...list].sort((a, b) => rank(b.d) - rank(a.d) || b.d.seeds - a.d.seeds)[0];
     },
 
     // items: [{ hint, d, torrent }]. memory: what this viewer chose last. Returns { item, how } or null.
-    choose(items, memory, { limit = Infinity, fallback = "best", torrents = true } = {}) {
-      const usable = items.filter((x) => x.d.source !== "CAM" && !x.d.pending && (torrents || !x.torrent));
+    // want: the languages (see fit), or null for any
+    choose(items, memory, { limit = Infinity, fallback = "best", torrents = true, want = null } = {}) {
+      const usable = items.filter((x) => x.d.source !== "CAM" && !x.d.pending && (torrents || !x.torrent) && (!want || this.fit(x.d, want) >= 0));
       if (!usable.length) return null;
       const m = memory || null;
       if (m) {
         const same = usable.find((x) => m.infoHash && x.hint.infoHash === m.infoHash) ||
           usable.find((x) => m.filename && x.hint.filename === m.filename) ||
-          usable.find((x) => m.bingeGroup && x.hint.bingeGroup === m.bingeGroup);
+          // (a binge group doesn't tell the language: Torrentio's is "4k|BluRay|x265")
+          (!want && usable.find((x) => m.bingeGroup && x.hint.bingeGroup === m.bingeGroup));
         if (same) return { item: same, how: "same" };
       }
       const allowed = usable.filter((x) => x.d.res <= limit);
       const lowest = Math.min(...usable.map((x) => x.d.res));
       let pool = allowed.length ? allowed : usable.filter((x) => x.d.res === lowest);
+      if (want) {
+        // What the viewer chose before only decides between streams that are as good a fit
+        const step = (x) => Math.floor(this.fitRank(x.d, want) / 1e6);
+        const top = Math.max(...pool.map(step));
+        pool = pool.filter((x) => step(x) === top);
+        const group = m && m.bingeGroup ? pool.filter((x) => x.hint.bingeGroup === m.bingeGroup) : [];
+        if (group.length) return { item: this.best(group, want), how: "similar" };
+      }
       if (m) {
-        const spoken = (m.langs || []).filter((l) => l !== NOT_LISTED);
+        const spoken = want ? [] : (m.langs || []).filter((l) => l !== NOT_LISTED);
         const heard = pool.filter((x) => x.d.langs.some((l) => spoken.includes(l)));
         if (heard.length) pool = heard;
         const quality = pool.filter((x) => x.d.res === m.res);
         const provider = quality.filter((x) => x.d.provider === m.provider);
-        if (provider.length) return { item: this.best(provider), how: "similar" };
-        if (quality.length) return { item: this.best(quality), how: "similar" };
+        if (provider.length) return { item: this.best(provider, want), how: "similar" };
+        if (quality.length) return { item: this.best(quality, want), how: "similar" };
         if (fallback === "ask") return null;
       }
-      return { item: this.best(pool), how: "best" };
+      return { item: this.best(pool, want), how: "best" };
     },
 
     // What to try if the pick won't play: at most two, each a different release
-    spares(items, picked, { limit = Infinity, torrents = true } = {}) {
-      const rest = items.filter((x) => x !== picked && x.d.source !== "CAM" && !x.d.pending && (torrents || !x.torrent) && x.d.res <= limit);
+    spares(items, picked, { limit = Infinity, torrents = true, want = null } = {}) {
+      const rest = items.filter((x) => x !== picked && x.d.source !== "CAM" && !x.d.pending && (torrents || !x.torrent) && x.d.res <= limit && (!want || this.fit(x.d, want) >= 0));
       const out = [];
       while (rest.length && out.length < 2) {
         // A stream that wouldn't play is often one this device can't decode: Dolby Vision (the hardest
         // to decode, and only a few phones and TVs can) waits until nothing else is left
         const plain = rest.filter((x) => !x.d.dv);
-        const next = this.best(plain.length ? plain : rest);
+        const next = this.best(plain.length ? plain : rest, want);
         rest.splice(rest.indexOf(next), 1);
         if (!next.hint.infoHash || next.hint.infoHash !== picked.hint.infoHash) out.push(next);
       }
       return out;
+    },
+  };
+
+  // Which audio and subtitle track to start for the languages wanted. Pure too.
+  // Tracks: { id, lang, label, forced }
+  const trackChoice = {
+    CODES: {
+      eng: "en", fre: "fr", fra: "fr", jpn: "ja", kor: "ko", spa: "es", ita: "it", ger: "de", deu: "de", por: "pt", pob: "pt",
+      rus: "ru", chi: "zh", zho: "zh", cmn: "zh", yue: "zh", cn: "zh", hin: "hi", dan: "da", swe: "sv", nor: "no", nob: "no", nb: "no",
+      fin: "fi", pol: "pl", tur: "tr", ara: "ar", dut: "nl", nld: "nl", tha: "th", heb: "he", per: "fa", fas: "fa", ukr: "uk",
+      cze: "cs", ces: "cs", hun: "hu", gre: "el", ell: "el", rum: "ro", ron: "ro", ice: "is", isl: "is", ind: "id", vie: "vi",
+    },
+    code(lang) {
+      const l = String(lang || "").trim().toLowerCase();
+      if (/^(?:fran[cç]ais|french|vff|vfq|vostfr)\b/.test(l)) return "fr";
+      const m = /^([a-z]{2,3})(?:[-_].*)?$/.exec(l);
+      if (!m || m[1] === "und") return "";
+      if (this.CODES[m[1]]) return this.CODES[m[1]];
+      try { return Intl.getCanonicalLocales(m[1])[0].slice(0, 3); } catch (_) { return ""; }
+    },
+    extra: (t) => /comment|descri|\bAD\b|audiovision/i.test(t.label || ""),
+
+    // The track in that language, or null to leave the audio as it is. original: it's the title's own
+    // language ("vo" when unknown), so without it anything beats the French dub
+    audio(tracks, code, original = true) {
+      if (tracks.length < 2) return null;
+      const main = tracks.filter((t) => !this.extra(t));
+      const own = main.filter((t) => this.code(t.lang) === code);
+      if (own.length) return own.find((t) => !this.quebec(t)) || own[0];
+      if (!original || code === "fr") return null;
+      return main.find((t) => this.code(t.lang) === "en") || main.find((t) => !["", "fr"].includes(this.code(t.lang))) || null;
+    },
+    quebec: (t) => /vfq|canad|qu[ée]b/i.test(t.label || "") || /^fr-ca$/i.test(t.lang || ""),
+
+    // Full subtitles in that language; the forced ones (signs and foreign lines, made for the dub)
+    // never count. named: the release says it has them
+    subtitles(tracks, code, named = false) {
+      const usable = tracks.filter((t) => !t.forced && !/forc/i.test(t.label || "") && !this.extra(t));
+      const own = usable.filter((t) => this.code(t.lang) === code || (code === "fr" && !this.code(t.lang) && /fran[cç]ais|french|\bvff\b|\bfr\b/i.test(t.label || "")));
+      const score = (t) => (/full|complet|int[ée]gral/i.test(t.label || "") ? 4 : 0) -
+        (/sdh|malentendant|\bsme?\b|\bcc\b|hearing/i.test(t.label || "") ? 2 : 0) - (this.quebec(t) ? 1 : 0);
+      if (own.length) return own.reduce((a, t) => (score(t) > score(a) ? t : a));
+      // a release whose only track doesn't say its language
+      return named && usable.length === 1 && !this.code(usable[0].lang) ? usable[0] : null;
+    },
+
+    // How much an addon's subtitles were made for this very release (their timing follows it), 0 to 1
+    sameRelease(a, b) {
+      const words = (x) => new Set(String(x || "").toLowerCase().replace(/\.(?:mkv|mp4|avi|srt)$/, "").replace(/web[ .-]?(?:dl|rip)/g, "web").replace(/blu-ray|bdrip|brrip/g, "bluray").split(/[^a-z0-9]+/).filter(Boolean));
+      const x = words(a);
+      const y = words(b);
+      if (!x.size || !y.size) return 0;
+      const both = [...x].filter((w) => y.has(w)).length;
+      return both / (x.size + y.size - both);
     },
   };
 
@@ -4471,7 +4625,7 @@
       // The clean list leads with the best match and ends with links out to rent or buy
       const lead = !by && settings.streamRows;
       const top = lead ? ranked.filter((r) => r.d.source !== "CAM" && !r.d.pending && !streamRows.isLink(r.d))
-        .reduce((a, r) => (!a || streamChoice.rank(r.d) > streamChoice.rank(a.d) ? r : a), null) : null;
+        .reduce((a, r) => (!a || streamChoice.listRank(r.d) > streamChoice.listRank(a.d) ? r : a), null) : null;
       const led = (a, b) => streamRows.isLink(a.d) - streamRows.isLink(b.d) || (b === top) - (a === top);
       const sorted = by || lead;
       const order = sorted ? [...ranked].sort((a, b) => (by ? by(a, b) : led(a, b)) || a.i - b.i) : ranked;
@@ -7975,9 +8129,9 @@
       ? [updateRoute, brandTitle, () => addonTools.ensure(), () => watchParty.ensure(), communitySync]
       : [updateRoute, brandTitle, () => player.ensure(), () => playerClock.ensure(), () => { convert.ensure().catch(() => { /* player state not ready */ }); }, () => convert.confirmHevc(), () => externalDefault.ensure(), () => placeholder.ensure(), () => playbackHelp.ensure(), () => scrub.ensure(), () => enhance.ensure(), () => watchParty.ensure(), () => skip.ensure(), () => tune.ensure(), () => streamInfo.ensure(), () => addonTools.ensure(), communitySync];
     steps.push(() => { titleColour.ensure().catch(() => { /* next sync */ }); }, () => webSettings.ensure(), () => settingsPage.ensure());
-    if (currentRoute() === "detail") steps.push(() => streamTools.ensure(), () => streamRows.ensure(), () => quickPlay.ensure(), () => webTorrents.ensure());
+    if (currentRoute() === "detail") steps.push(() => playLang.list(), () => streamTools.ensure(), () => streamRows.ensure(), () => quickPlay.ensure(), () => webTorrents.ensure());
     if (!IN_TV) steps.push(() => downloads.ensure());
-    steps.push(() => { quickPlay.note().catch(() => { /* next sync */ }); });
+    steps.push(() => { quickPlay.note().catch(() => { /* next sync */ }); }, () => playLang.ensure());
     steps.push(() => reviews.ensure(), () => hideButton.ensure(), () => { endsAt.ensure().catch(() => { /* next sync */ }); }, () => { calendarFill.ensure().catch(() => { /* next sync */ }); }, () => { restrict.guard().catch(() => { /* next sync */ }); });
     if (currentRoute() !== "player") {
       steps.push(() => cloudSync.watch(), () => hero.ensure(), filterRows, () => homeLayout.ensure(), () => myList.ensure(), () => forYou.ensure(), updateAllArrows, syncCards, () => librarySort.ensure(), () => libraryWatched.ensure(), applyWatchedTitles);
@@ -8480,6 +8634,7 @@
   };
 
   function pressNextEpisode() {
+    if (quickPlay.openNext(nextEpisode.video && nextEpisode.video.id)) return;
     // Stremio's own "play next" shortcut
     const opts = { key: "N", code: "KeyN", shiftKey: true, bubbles: true };
     document.dispatchEvent(new KeyboardEvent("keydown", opts));
@@ -14138,6 +14293,7 @@
       this.going = true;
       const n = this.next;
       this.hide();
+      if (quickPlay.openNext(n.id)) return;
       if (!n.skipped) {
         pressNextEpisode();
         return;
@@ -15405,6 +15561,7 @@
         const d = streamTools.data(el);
         // unchanged since the last pass: nothing to rebuild (only the best-match pick below)
         if (row && row._d === d) {
+          if (row._rank >= 0) row._rank = streamChoice.listRank(d); // (the languages wanted can change)
           if (row._rank > bestRank) { bestRank = row._rank; best = el; }
           continue;
         }
@@ -15422,7 +15579,7 @@
           row.innerHTML = html;
         }
         row._d = d;
-        row._rank = d.source !== "CAM" && !d.pending && !this.isLink(d) ? streamChoice.rank(d) : -1;
+        row._rank = d.source !== "CAM" && !d.pending && !this.isLink(d) ? streamChoice.listRank(d) : -1;
         if (row._rank > bestRank) {
           bestRank = row._rank;
           best = el;
@@ -15624,7 +15781,9 @@
     button() {
       const row = currentRoute() === "detail" ? dpage.actions() : null;
       let btn = document.querySelector(".dxq-play");
-      if (!this.on || !row || !this.videoOf(location.hash)) {
+      const video = this.on && row ? this.videoOf(location.hash) : null;
+      this.langButton(row, video);
+      if (!video) {
         if (btn) btn.remove();
         return;
       }
@@ -15636,6 +15795,34 @@
       btn.addEventListener("click", () => this.run());
       row.prepend(btn);
       dpage.native(btn, row);
+      this.langButton(row, video);
+    },
+
+    // Beside Play when it won't ask: the languages it uses, to change them
+    langButton(row, video) {
+      let btn = document.querySelector(".dxq-lang");
+      const choice = video && !playLang.mustAsk(video.type, video.id) ? playLang.choice(video.id) : null;
+      const play = row && row.querySelector(":scope > .dxq-play");
+      if (!choice || !play) {
+        if (btn) btn.remove();
+        return;
+      }
+      if (!btn || btn.parentElement !== row) {
+        if (btn) btn.remove();
+        playSheet.ensureStyle();
+        btn = document.createElement("button");
+        btn.className = "dxq-lang";
+        btn.innerHTML = `${playSheet.ICON}<span></span>`;
+        btn.addEventListener("click", () => this.run(true));
+        play.after(btn);
+        dpage.native(btn, row);
+      }
+      const text = playLang.say(choice);
+      const span = btn.querySelector("span");
+      if (span.textContent !== text) {
+        span.textContent = text;
+        btn.title = `Voices and subtitles: ${text}`;
+      }
     },
 
     status(text) {
@@ -15658,46 +15845,103 @@
       el.firstChild.textContent = text;
     },
 
-    async run() {
+    // The page's streams, read: { items, settled }, or null while it still shows another video's
+    async read(video) {
+      const state = await core().getState("meta_details").catch(() => null);
+      const path = state && state.selected && state.selected.streamPath;
+      if (!path || path.id !== video.videoId) return null;
+      const groups = Array.isArray(state.streams) ? state.streams : [];
+      const ready = groups.flatMap((g) => (g && g.content && g.content.type === "Ready" && Array.isArray(g.content.content) ? g.content.content : []))
+        .filter((st) => st && st.deepLinks && st.deepLinks.player && !st.externalUrl && !st.ytId);
+      return {
+        items: ready.map((st) => ({
+          st,
+          torrent: !!st.infoHash && !st.url,
+          hint: watchParty.streamHints(st),
+          d: describeStream(String(st.name || ""), `${st.name || ""}\n${st.description || st.title || ""}`),
+        })),
+        settled: groups.length > 0 && !groups.some((g) => g && g.content && g.content.type === "Loading"),
+      };
+    },
+
+    async serverUp() {
+      const server = await core().getState("streaming_server").catch(() => null);
+      return !!(server && server.settings && server.settings.type === "Ready");
+    },
+
+    // What may be picked, from the settings
+    async options() {
+      return {
+        limit: streamChoice.limit(settings.quickPlayQuality),
+        fallback: settings.quickPlayFallback,
+        torrents: (await this.serverUp()) || (IN_TV && !!settings.tvTorrents),
+      };
+    },
+
+    // With no streaming server a torrent isn't picked, unless there's nothing else: the TV and phone
+    // apps then ask how to play it
+    torrents(items, torrents) {
+      return torrents || (IN_TV && items.length > 0 && !items.some((x) => !x.torrent && !x.d.pending && x.d.source !== "CAM"));
+    },
+
+    // Waits for this video's streams and picks one: { item, items }, or null. since: when the wait began
+    async find(video, live, memory, options, since = Date.now(), ms = 15000) {
+      const started = Date.now();
+      while (live() && Date.now() - started < ms) {
+        await new Promise((r) => setTimeout(r, 300));
+        if (!live()) return null;
+        const page = await this.read(video);
+        if (!page) continue;
+        const { items, settled } = page;
+        const usable = { ...options, torrents: this.torrents(items, options.torrents) };
+        const choice = streamChoice.choose(items, memory, usable);
+        // The stream chosen last time needs no waiting; anything else waits for slow addons a while
+        if (choice && (choice.how === "same" || settled || Date.now() - since > 6000)) {
+          this.spares = streamChoice.spares(items, choice.item, usable);
+          return choice.item;
+        }
+        if (settled) return null;
+      }
+      return null;
+    },
+
+    // The next episode for the TV and phone apps' player, picked like the first (see openNext).
+    // Returns its player link, or "" to follow Stremio's own way
+    async nextLink(type, id, videoId, stream) {
+      if (!playLang.choice(id)) return "";
+      const video = { type, id, videoId };
+      // In place of the finished episode's player: Back from the next one would start this one again
+      history.replaceState(history.state, "", `#/detail/${encodeURIComponent(type)}/${encodeURIComponent(id)}/${encodeURIComponent(videoId)}`);
+      window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+      const hint = watchParty.streamHints(stream);
+      const d = describeStream(String(stream.name || ""), `${stream.name || ""}\n${stream.description || stream.title || ""}`);
+      const options = { ...(await this.options()), want: await playLang.wanted(type, id) };
+      const item = await this.find(video, () => true, { bingeGroup: hint.bingeGroup, res: d.res, provider: d.provider, langs: d.langs }, options, Date.now(), 9000);
+      if (!item) return "";
+      this.play(item);
+      return item.st.deepLinks.player;
+    },
+
+    // ask: open the language panel even when this title's languages are known
+    async run(ask = false) {
       const hash = location.hash;
       const video = this.videoOf(hash);
       if (!video) return;
       const token = (this.token = {});
       const live = () => this.token === token && location.hash === hash;
       const memory = this.memory(video.id);
-      const server = await core().getState("streaming_server").catch(() => null);
-      const serverUp = !!(server && server.settings && server.settings.type === "Ready");
-      const options = {
-        limit: streamChoice.limit(settings.quickPlayQuality),
-        fallback: settings.quickPlayFallback,
-        torrents: serverUp || (IN_TV && settings.tvTorrents),
-      };
+      const options = await this.options();
       this.status("Finding the best stream…");
-      const started = Date.now();
-      let picked = null;
-      let lastItems = [];
-      while (live() && Date.now() - started < 15000) {
-        await new Promise((r) => setTimeout(r, 300));
+      const opened = Date.now();
+      if (ask || playLang.mustAsk(video.type, video.id)) {
+        const answer = await playSheet.open({ verb: "Play", ...(await playSheet.names(video)), ...video, load: () => this.read(video), live, options, memory });
         if (!live()) return;
-        const state = await core().getState("meta_details").catch(() => null);
-        const path = state && state.selected && state.selected.streamPath;
-        if (!path || path.id !== video.videoId) continue;
-        const groups = Array.isArray(state.streams) ? state.streams : [];
-        const ready = groups.flatMap((g) => (g && g.content && g.content.type === "Ready" && Array.isArray(g.content.content) ? g.content.content : []))
-          .filter((st) => st && st.deepLinks && st.deepLinks.player && !st.externalUrl && !st.ytId);
-        const items = ready.map((st) => ({
-          st,
-          torrent: !!st.infoHash && !st.url,
-          hint: watchParty.streamHints(st),
-          d: describeStream(String(st.name || ""), `${st.name || ""}\n${st.description || st.title || ""}`),
-        }));
-        const settled = groups.length > 0 && !groups.some((g) => g && g.content && g.content.type === "Loading");
-        lastItems = items;
-        const choice = streamChoice.choose(items, memory, options);
-        // The stream chosen last time needs no waiting; anything else waits for slow addons a while
-        if (choice && (choice.how === "same" || settled || Date.now() - started > 6000)) { picked = choice; break; }
-        if (settled) break;
+        if (!answer) { this.token = null; this.status(""); return; }
+        playLang.remember(video.id, answer);
       }
+      options.want = await playLang.wanted(video.type, video.id);
+      if (!live()) return;
+      const picked = await this.find(video, live, memory, options, opened);
       if (!live()) return;
       this.token = null;
       this.status("");
@@ -15706,16 +15950,28 @@
         return;
       }
       this.from = hash;
-      this.spares = streamChoice.spares(lastItems, picked.item, options);
-      this.play(picked.item);
-      navigate(picked.item.st.deepLinks.player);
+      this.play(picked);
+      navigate(picked.st.deepLinks.player);
     },
 
-    label: (d) => [QUALITY_LABEL[d.res], d.dv ? "Dolby Vision" : d.hdr ? "HDR" : "", streamRows.SOURCES[d.source]].filter(Boolean).join(" · "),
+    quality: (d) => [QUALITY_LABEL[d.res], d.dv ? "Dolby Vision" : d.hdr ? "HDR" : "", streamRows.SOURCES[d.source]].filter(Boolean).join(" · "),
+    label: (d) => [QUALITY_LABEL[d.res], d.dv ? "Dolby Vision" : d.hdr ? "HDR" : "", streamRows.SOURCES[d.source],
+      playLang.on ? (d.frSubs ? "VOSTFR" : d.frAudio && d.multi ? "MULTi" : "") : ""].filter(Boolean).join(" · "),
 
     play(item) {
       this.announce = this.label(item.d);
       this.watch();
+    },
+
+    // The next episode, picked like the first. Stremio follows the binge group, which doesn't tell the
+    // language, so it could go from the original version to a dub
+    openNext(videoId) {
+      const [, route, , , , type, metaId] = location.hash.split("?")[0].split("/");
+      if (!this.on || IN_TV || route !== "player" || !videoId || type !== "series" || !metaId || !playLang.choice(decodeURIComponent(metaId))) return false;
+      const path = `/detail/series/${metaId}/${encodeURIComponent(videoId)}`;
+      this.intent = { at: Date.now(), hash: `#${path}` };
+      navigate(path);
+      return true;
     },
 
     // The next stream after one that wouldn't play. Returns its label, or "" when there's none left.
@@ -15793,6 +16049,558 @@
       });
       root.append(el);
       setTimeout(() => el.remove(), 7000);
+    },
+  };
+
+  // ---------------------------------------------------------------------------
+  // The voices and subtitles to play in: what the viewer chose, the title's own language (which
+  // streamChoice needs to tell a dub from the original), and the tracks to start in the player
+  // ---------------------------------------------------------------------------
+  const playLang = {
+    asking: new Map(), // imdb id → Promise<["en"]>
+    key: "",
+    listKey: "",
+    fresh: "", // the title just answered for: its answer wins over the tracks used before
+
+    COUNTRY: {
+      "United States": "en", "United Kingdom": "en", Canada: "en", Australia: "en", Ireland: "en", "New Zealand": "en", Japan: "ja",
+      "South Korea": "ko", Spain: "es", Mexico: "es", Argentina: "es", Colombia: "es", Chile: "es", Italy: "it", Germany: "de", Austria: "de",
+      Brazil: "pt", Portugal: "pt", China: "zh", Taiwan: "zh", "Hong Kong": "zh", India: "hi", Russia: "ru", Denmark: "da", Sweden: "sv",
+      Norway: "no", Finland: "fi", Poland: "pl", Turkey: "tr", Netherlands: "nl", Thailand: "th", Israel: "he", Iran: "fa", France: "fr",
+    },
+
+    get on() {
+      return settings.quickPlayVersion !== "any";
+    },
+
+    saved() {
+      return store.get(viewers.key("playLang"), {});
+    },
+
+    // This title's languages, { audio: "vo" or a code, subs: a code or null }; null: not chosen, or any
+    choice(id) {
+      if (!this.on) return null;
+      const own = (this.saved().titles || {})[id];
+      if (own) return { audio: own.audio, subs: own.subs };
+      return settings.quickPlayVersion === "vostfr" ? { audio: "vo", subs: "fr" } : null;
+    },
+
+    // A film asks every time (with the last answer ready), a series once
+    mustAsk(type, id) {
+      return settings.quickPlayVersion === "ask" && (type === "movie" || !this.choice(id));
+    },
+
+    remember(id, { audio, subs }) {
+      const titles = { ...(this.saved().titles || {}), [id]: { audio, subs, t: Date.now() } };
+      const newest = Object.entries(titles).sort((a, b) => b[1].t - a[1].t).slice(0, 200);
+      store.set(viewers.key("playLang"), { last: { audio, subs }, titles: Object.fromEntries(newest) });
+      this.fresh = id;
+      this.listKey = null;
+    },
+
+    // The viewer's languages, likeliest first. Stremio's own setting is English until it's changed
+    known() {
+      let stremio = "";
+      try { stremio = trackChoice.code(JSON.parse(localStorage.getItem("profile") || "{}").settings?.subtitlesLanguage); } catch (_) { /* no profile yet */ }
+      const mine = (navigator.languages || [navigator.language]).map((l) => trackChoice.code(l));
+      return [...new Set([stremio === "en" ? "" : stremio, ...mine, "en"].filter(Boolean))];
+    },
+
+    name: (code) => (code === "vo" ? "Original" : languageName(code)),
+    say(choice) {
+      return `${choice.audio === "vo" ? "VO" : this.name(choice.audio)} · ${choice.subs ? `${this.name(choice.subs)} subtitles` : "no subtitles"}`;
+    },
+
+    // What streamChoice needs for this title, or null for any language
+    async wanted(type, id, choice = this.choice(id)) {
+      if (!choice) return null;
+      return { ...choice, original: await this.originalSoon(type, id) };
+    },
+    originalSoon(type, id) {
+      return Promise.race([this.original(type, id), new Promise((r) => setTimeout(r, 4000, []))]);
+    },
+
+    original(type, id) {
+      const imdb = String(id).split(":")[0];
+      if (/^(?:kitsu|mal|anilist|anidb):/.test(id)) return Promise.resolve(["ja"]);
+      if (!isImdb(imdb)) return Promise.resolve([]);
+      const key = `origlang:2:${imdb}`;
+      const cached = readCached(key);
+      if (cached !== undefined) return Promise.resolve(cached);
+      if (!this.asking.has(imdb)) {
+        this.asking.set(imdb, this.ask(type, imdb).then(({ langs, sure }) => {
+          if (sure) writeCached(key, langs);
+          return langs;
+        }).catch(() => []).finally(() => this.asking.delete(imdb)));
+      }
+      return this.asking.get(imdb);
+    },
+
+    // Wikidata's "original language", else the first country in Cinemeta (a French co-production is
+    // often in English, so France only counts alone). { langs: at most one, sure: worth keeping }
+    async ask(type, imdb) {
+      const get = (url, ms) => fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(ms) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const query = `SELECT DISTINCT ?c WHERE { ?f wdt:P345 "${imdb}"; wdt:P364 ?l. ?l wdt:P218 ?c }`;
+      const [found, j] = await Promise.all([
+        get(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(query)}`, 3500),
+        get(`https://v3-cinemeta.strem.io/meta/${type === "movie" ? "movie" : "series"}/${imdb}.json`, 3500),
+      ]);
+      const codes = ((found && found.results && found.results.bindings) || []).map((b) => b.c && b.c.value).filter(Boolean);
+      if (codes.length === 1) return { langs: codes, sure: true };
+      const countries = String((j && j.meta && j.meta.country) || "").split(",").map((c) => c.trim()).filter(Boolean);
+      const country = this.COUNTRY[countries[0]];
+      const code = country && (country !== "fr" || countries.length === 1) ? country : "";
+      // several (Inglourious Basterds has four): the main one, or a dub would pass for the original
+      if (codes.length) return { langs: [codes.includes(code) ? code : codes.includes("en") ? "en" : codes[0]], sure: !!j };
+      return { langs: code ? [code] : [], sure: !!found && !!code };
+    },
+
+    // On a title's page: the languages the stream list marks its best for
+    list() {
+      const video = this.on ? quickPlay.videoOf(location.hash) : null;
+      const key = video ? video.id : "";
+      if (key === this.listKey) return;
+      this.listKey = key;
+      const set = (want) => {
+        if (JSON.stringify(want) === JSON.stringify(streamChoice.wanted)) return;
+        streamChoice.wanted = want;
+        streamTools.lastKey = "";
+        scheduleSync();
+      };
+      // (asked now, so the panel knows it by the time Play is pressed)
+      if (video && (quickPlay.on || downloads.api)) this.original(video.type, video.id);
+      if (!video || !this.choice(video.id)) { set(null); return; }
+      this.wanted(video.type, video.id).then((want) => { if (this.listKey === key) set(want); });
+    },
+
+    // For the TV and phone apps' own player (dxbi-tv.js hands it over; StartTracks.kt picks the tracks),
+    // or null for any language. names: which release each addon subtitle was made for
+    async player(type, id, videoId, stream) {
+      const want = await this.wanted(type, id);
+      if (!want) return null;
+      const file = (stream.behaviorHints && stream.behaviorHints.filename) || String(stream.description || stream.title || "").split("\n")[0];
+      const names = want.subs ? this.releases({ streamRequest: { path: { type, id: videoId } } }).catch(() => new Map()) : Promise.resolve(new Map());
+      return { tracks: this.tracks(want, stream), names, score: (sub, known) => this.subtitleScore(file, sub, known) };
+    },
+    tracks(want, stream) {
+      const d = describeStream(String(stream.name || ""), `${stream.name || ""}\n${stream.description || stream.title || ""}\n${(stream.behaviorHints && stream.behaviorHints.filename) || ""}`);
+      const voice = want.audio === "vo" ? want.original[0] || "" : want.audio;
+      return {
+        audio: voice, audioName: voice ? this.name(voice) : "", original: want.audio === "vo",
+        subs: want.subs || "", subsName: want.subs ? this.name(want.subs) : "",
+        // (the release says it has them; or they're drawn into its picture when it has no track)
+        named: !!want.subs && d.subs.includes(want.subs), inPicture: want.subs === "fr" && d.frSubs,
+      };
+    },
+    // How well an addon's subtitle suits the file; -1 for the forced ones (only signs and foreign lines)
+    subtitleScore(file, sub, names) {
+      const release = names.get(String(sub.id)) || names.get(sub.url) || sub.label || "";
+      return /forc/i.test(release) ? -1 : trackChoice.sameRelease(file, release);
+    },
+
+    // In the player, once per video
+    ensure() {
+      const hash = currentRoute() === "player" && this.on && !IN_TV ? location.hash : "";
+      if (hash === this.key) return;
+      this.key = hash;
+      if (hash) this.start(hash).catch((err) => log("languages", err && err.message));
+    },
+
+    async start(hash) {
+      const live = () => this.key === hash && location.hash === hash && this.on;
+      let want = null;
+      let voice = "";
+      let fresh = false;
+      let d = null;
+      let releases = null;
+      let mine = null;
+      let audioDone = false;
+      let before = null;
+      const started = Date.now();
+      let tracksAt = 0;
+      while (live() && Date.now() - started < 180000) {
+        await new Promise((r) => setTimeout(r, 500));
+        const s = await core().getState("player").catch(() => null);
+        const sel = s && s.selected;
+        const path = sel && sel.metaRequest && sel.metaRequest.path;
+        const st = sel && sel.stream;
+        if (!live()) return;
+        if (!st || !path || st.ytId) continue;
+        if (!want) {
+          const found = await this.wanted(path.type, path.id);
+          if (!found || !live()) return;
+          want = found;
+          voice = want.audio === "vo" ? want.original[0] || "vo" : want.audio;
+          fresh = this.fresh === path.id;
+          this.fresh = "";
+          d = describeStream(String(st.name || ""), `${st.name || ""}\n${st.description || st.title || ""}\n${(st.behaviorHints && st.behaviorHints.filename) || ""}`);
+          mine = store.get("playLangTracks", {})[path.id] || {};
+        }
+        const v = stremioVideoState();
+        const audio = (v && Array.isArray(v.audioTracks) && v.audioTracks) || [];
+        if (!v || !v.stream || !v.loaded) continue;
+        tracksAt = tracksAt || Date.now();
+        // (a browser that doesn't list audio tracks still gets its subtitles)
+        if (!audio.length && Date.now() - tracksAt < 5000) continue;
+        const saved = s.streamState || {};
+        // A track the viewer chose for this title stays; one dx.bi started is chosen again, as the
+        // next episode's file can order its tracks differently
+        if (!audioDone) {
+          audioDone = true;
+          const theirs = !fresh && saved.audioTrack && saved.audioTrack.id !== mine.audio;
+          const track = theirs ? null : trackChoice.audio(audio, voice, want.audio === "vo");
+          const set = track && stremioPlayerHandler((src) => src.includes("setAudioTrack") && src.includes("audioTrack:"));
+          if (set) {
+            this.own(path.id, { audio: track.id });
+            if (track.id !== v.selectedAudioTrackId) set(track.id);
+          }
+          const codes = audio.map((t) => trackChoice.code(t.lang));
+          if (!theirs && want.audio !== "vo" && codes.length && codes.every(Boolean) && !codes.includes(voice)) playerToast(`This file has no ${this.name(voice)} voices`);
+        }
+        const theirs = saved.subtitlesEnabled === false ? mine.subtitles !== "off" : !!saved.subtitleTrack && saved.subtitleTrack.id !== mine.subtitles;
+        // (after a fresh answer, only a change made since then is theirs)
+        const now = `${saved.subtitlesEnabled}|${saved.subtitleTrack && saved.subtitleTrack.id}`;
+        if (before === null) before = now;
+        if (theirs && (!fresh || now !== before)) return;
+        if (!want.subs) { this.hide(path.id); return; }
+        const native = (window.__dxbiMpv && window.__dxbiMpv.get("track-list")) || [];
+        const inside = (Array.isArray(v.subtitlesTracks) ? v.subtitlesTracks : []).map((t) => ({
+          ...t, forced: native.some((n) => n && n.type === "sub" && `EMBEDDED_${n.id}` === t.id && n.forced === true),
+        }));
+        const embedded = trackChoice.subtitles(inside, want.subs, d.subs.includes(want.subs));
+        if (embedded) { this.show(path.id, embedded, true); return; }
+        // VOSTFR without a subtitle track: they're part of the picture
+        if (want.subs === "fr" && d.frSubs && !inside.length && Date.now() - tracksAt > 3000) return;
+        if (!releases) releases = this.releases(sel).catch(() => new Map());
+        const outside = (Array.isArray(v.extraSubtitlesTracks) ? v.extraSubtitlesTracks : []).filter((t) => trackChoice.code(t.lang) === want.subs && !/forc/i.test(t.label || ""));
+        // (a moment for the file's own tracks, and for slower subtitle addons)
+        if (outside.length && Date.now() - tracksAt > 3000) {
+          const names = await releases;
+          if (!live()) return;
+          const file = (st.behaviorHints && st.behaviorHints.filename) || String(st.description || st.title || "").split("\n")[0];
+          const score = (t) => trackChoice.sameRelease(file, names.get(t.addonSubtitleId) || names.get(t.url) || t.label);
+          const full = outside.filter((t) => !/forc/i.test(names.get(t.addonSubtitleId) || names.get(t.url) || ""));
+          if (full.length) { this.show(path.id, full.reduce((a, t) => (score(t) > score(a) ? t : a)), false); return; }
+        }
+        if (Date.now() - tracksAt > 25000) { playerToast(`No ${this.name(want.subs)} subtitles found for this video`); return; }
+      }
+    },
+
+    // Through Stremio's own menu handlers, so its menus show the choice and nothing undoes it
+    show(id, track, embedded) {
+      const set = stremioPlayerHandler((src) => (embedded ? /source:\s*["']embedded["']/ : /source:\s*["']external["']/).test(src));
+      if (!set) { log("languages: Stremio's subtitle menu has changed"); return; }
+      this.own(id, { subtitles: track.id });
+      set(track);
+    },
+
+    hide(id) {
+      const set = stremioPlayerHandler((src) => /subtitlesEnabled:\s*(?:!1|false)/.test(src));
+      if (!set) { log("languages: Stremio's subtitle menu has changed"); return; }
+      this.own(id, { subtitles: "off" });
+      set();
+    },
+
+    own(id, tracks) {
+      const all = store.get("playLangTracks", {});
+      const { [id]: before, ...rest } = all;
+      store.set("playLangTracks", Object.fromEntries([...Object.entries(rest).slice(-99), [id, { ...before, ...tracks }]]));
+    },
+
+    // The release each addon subtitle was made for, by id and address: Stremio's list doesn't keep it
+    async releases(sel) {
+      const path = (sel.subtitlesPath && sel.subtitlesPath.id && sel.subtitlesPath) || (sel.streamRequest && sel.streamRequest.path);
+      const names = new Map();
+      if (!path) return names;
+      const addons = await downloads.addonsFor("subtitles", path.type, path.id);
+      await Promise.all(addons.map(async (addon) => {
+        const url = metadataSource.url(addon, "subtitles", path.type, path.id);
+        const data = url ? await downloads.fetchJson(url, 6000).catch(() => null) : null;
+        for (const x of (data && Array.isArray(data.subtitles) && data.subtitles) || []) {
+          const name = x && (x.movieReleaseName || x.subtitleFileName || x.title);
+          if (!name) continue;
+          if (x.id) names.set(String(x.id), String(name));
+          if (x.url) names.set(x.url, String(name));
+        }
+      }));
+      return names;
+    },
+  };
+
+  // The panel Play and Download open: voices, subtitles (and quality to download), only from what
+  // the addons really have for this title, with the release they lead to
+  const playSheet = {
+    el: null,
+    ICON: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-7l-4 3.2v-3.2H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path stroke-linecap="round" d="M7 10h4M14 10h3M7 13.5h7"/></svg>',
+
+    async names(video) {
+      const { meta } = await downloads.meta(video.type, video.id).catch(() => ({ meta: {} }));
+      const ep = (meta.videos || []).find((v) => v.id === video.videoId);
+      const episode = ep && ep.season != null && video.type !== "movie" ? `S${ep.season} · E${ep.episode}${ep.title || ep.name ? ` · ${ep.title || ep.name}` : ""}` : "";
+      return { title: meta.name || "", detail: episode };
+    },
+
+    // The subtitles every addon has: code → how many
+    async subtitles(type, videoId, found) {
+      const addons = await downloads.addonsFor("subtitles", type, videoId);
+      await Promise.all(addons.map(async (addon) => {
+        const url = metadataSource.url(addon, "subtitles", type, videoId);
+        const data = url ? await downloads.fetchJson(url, 10000).catch(() => null) : null;
+        for (const x of (data && Array.isArray(data.subtitles) && data.subtitles) || []) {
+          const code = x && trackChoice.code(x.lang);
+          if (code) found.set(code, (found.get(code) || 0) + 1);
+        }
+      }));
+    },
+
+    // What the panel knows and decides, for whoever draws it: open() below, or the phone app's own
+    // screen (api.phone.langOpen). load(): { items, settled } or null, asked again until settled
+    session({ type, id, videoId, load, options = {}, memory = null, quality = "" }, changed = () => {}) {
+      const last = playLang.choice(id) || playLang.saved().last || null;
+      const known = playLang.known();
+      const st = { items: [], settled: false, original: null, addon: new Map(), addonDone: false, more: false, audio: last ? last.audio : "vo", subs: last ? last.subs : undefined, quality, touched: !!last };
+      const opened = Date.now();
+      let busy = false;
+      return {
+        start() {
+          playLang.originalSoon(type, id).then((o) => { st.original = o; changed(); });
+          playSheet.subtitles(type, videoId, st.addon).catch(() => { /* none */ }).then(() => { st.addonDone = true; changed(); });
+        },
+        async tick() {
+          if (busy || st.settled) return;
+          busy = true;
+          const page = await Promise.resolve(load()).catch(() => ({ items: [], settled: true }));
+          busy = false;
+          if (page) st.items = page.items;
+          // (an addon that never answers, or none to ask)
+          st.settled = !!(page && page.settled) || Date.now() - opened > 20000;
+          changed();
+        },
+        pick(row, value) {
+          if (row === "more") { st.more = true; return; }
+          if (row === "subs") st.touched = true;
+          st[row] = value || null;
+          // Voices in the language of the subtitles: those subtitles aren't needed any more
+          if (row === "audio" && st.subs && st.subs === (st.audio === "vo" ? (st.original || [])[0] : st.audio)) { st.subs = null; st.touched = false; }
+          else if (row === "audio" && !st.subs) st.touched = false;
+        },
+        // { audio, subs, quality: [{ value, label, note, on }], more, loading, ready, title, detail }
+        view() {
+          const original = st.original || [];
+          const vo = original[0] || "vo";
+          const torrents = quality ? options.torrents !== false : quickPlay.torrents(st.items, options.torrents !== false);
+          const usable = st.items.filter((x) => x.d.source !== "CAM" && !x.d.pending && (torrents || !x.torrent));
+          // Voices: the original first, then the viewer's own languages, then what most releases have
+          const voices = new Map([["vo", { n: 0, res: 0 }]]);
+          for (const x of usable) {
+            for (const [code, sure] of streamChoice.voices(x.d, original)) {
+              if (!sure) continue;
+              const key = code === vo ? "vo" : code;
+              const v = voices.get(key) || { n: 0, res: 0 };
+              voices.set(key, { n: v.n + 1, res: Math.max(v.res, x.d.lesser ? 0 : x.d.res) });
+            }
+          }
+          const place = (code) => (code === "vo" ? -1 : known.includes(code) ? known.indexOf(code) : 99);
+          const audio = [...voices].sort((a, b) => place(a[0]) - place(b[0]) || b[1].n - a[1].n);
+          // (the last film's French voices, on a film nobody dubbed)
+          if (st.settled && !voices.has(st.audio)) st.audio = "vo";
+          const voice = st.audio === "vo" ? vo : st.audio;
+          if (!st.touched) st.subs = known.find((c) => c !== "en") === voice || known[0] === voice ? null : known[0];
+          const fits = usable.filter((x) => streamChoice.fit(x.d, { original, audio: st.audio, subs: null }) >= 0);
+          const subs = new Map(st.addon);
+          for (const x of fits) for (const code of x.d.subs) subs.set(code, (subs.get(code) || 0) + 1);
+          const near = [...new Set([st.subs, ...known, original[0]])].filter((c) => c && (c === st.subs || subs.has(c))).slice(0, 5);
+          near.sort((a, b) => place(a) - place(b));
+          const more = [...subs.keys()].filter((c) => !near.includes(c)).sort((a, b) => playLang.name(a).localeCompare(playLang.name(b)));
+
+          const want = { original, audio: st.audio, subs: st.subs };
+          const choice = st.quality ? downloads.pick(st.items, st.quality, torrents, want) : (streamChoice.choose(st.items, memory, { ...options, torrents, want }) || {}).item;
+          const voName = original[0] ? `${playLang.name(original[0])} (VO)` : "Original (VO)";
+          return {
+            audio: audio.map(([code, v]) => ({ value: code, label: code === "vo" ? voName : playLang.name(code), note: (v.res && QUALITY_LABEL[v.res]) || "", on: code === st.audio })),
+            subs: [{ value: "", label: "Off", note: "", on: !st.subs }, ...[...near, ...(st.more ? more : [])].map((c) => ({ value: c, label: playLang.name(c), note: "", on: c === st.subs }))],
+            quality: st.quality ? DL_QUALITIES.map(([value, label]) => ({ value, label, note: "", on: value === st.quality })) : [],
+            more: !st.more && more.length > 0,
+            loading: !st.settled,
+            ready: !!choice,
+            ...playSheet.result(choice, want, voice, st, usable.length),
+          };
+        },
+        answer: () => ({ audio: st.audio, subs: st.subs || null, quality: st.quality }),
+      };
+    },
+
+    // live(): is the page still there? Resolves to { audio, subs, quality, always }, or null
+    open({ verb, title, detail, live = () => true, canChoose = false, ...about }) {
+      ensureExtrasStyle();
+      this.ensureStyle();
+      if (this.el) this.el._close(null);
+      const { quality } = about;
+      const el = document.createElement("div");
+      el.className = "dxe-modal dxa-modal";
+      el.innerHTML = `<div class="dxe-sheet dxa-sheet" role="dialog" aria-label="${esc(verb)}">
+        <div class="dxe-head"><b>${esc(verb)} ${esc(title)}<small>${esc(detail || "")}</small></b><button class="dxe-btn" data-act="close">Cancel</button></div>
+        <div class="dxa-body"></div>
+        <div class="dxa-pick" aria-live="polite"></div>
+        <div class="dxe-foot">${quality ? '<label class="dxa-always"><input type="checkbox"> Always use this quality</label>' : ""}
+          ${canChoose ? '<button class="dxe-btn" data-act="choose">Choose the source myself</button>' : ""}<span class="dxe-spacer"></span>
+          <button class="dxe-btn is-primary dxa-go" data-act="go">${verb === "Download" ? DL_ICONS.down : ICONS.playSmall}<span>${esc(verb)}</span></button></div>
+      </div>`;
+      const body = el.querySelector(".dxa-body");
+      const go = el.querySelector(".dxa-go");
+
+      return new Promise((resolve) => {
+        let timer = 0;
+        const close = (value) => {
+          if (this.el === el) this.el = null;
+          clearInterval(timer);
+          el.remove();
+          resolve(value);
+        };
+        el._close = close;
+
+        const chips = (row, name, list, after = "") => `<div class="dxa-label" id="dxa-${row}">${name}</div>
+          <div class="dxa-chips" role="radiogroup" aria-labelledby="dxa-${row}">${list.map((x) => `<button class="dxa-chip${x.on ? " is-on" : ""}" role="radio" aria-checked="${x.on}" data-row="${row}" data-val="${esc(x.value)}">${esc(x.label)}${x.note ? `<small>${esc(x.note)}</small>` : ""}</button>`).join("")}${after}</div>`;
+        const render = () => {
+          if (this.el !== el) return;
+          const v = session.view();
+          const html = chips("audio", "Voices", v.audio, v.loading ? '<span class="dxa-wait">Looking for streams…</span>' : "") +
+            chips("subs", "Subtitles", v.subs, v.more ? '<button class="dxa-chip" data-row="more" data-val="">More…</button>' : "") +
+            (v.quality.length ? chips("quality", "Quality", v.quality) : "");
+          if (body._html !== html) {
+            const at = document.activeElement && body.contains(document.activeElement) ? document.activeElement.dataset : null;
+            const shown = new Set([...body.querySelectorAll(".dxa-chip")].map((b) => b.dataset.row + b.dataset.val));
+            body._html = html;
+            body.innerHTML = html;
+            const all = [...body.querySelectorAll(".dxa-chip")];
+            // (More…: on to the first language it added)
+            if (at) (all.find((b) => b.dataset.row === at.row && b.dataset.val === at.val) || all.find((b) => b.dataset.row === "subs" && !shown.has(b.dataset.row + b.dataset.val)) || all.find((b) => b.matches(".is-on")))?.focus();
+          }
+          el.querySelector(".dxa-pick").innerHTML = `${v.ready || !v.loading ? `<b>${esc(v.title)}</b>` : `<span>${esc(v.title)}</span>`}${v.detail ? `<span>${esc(v.detail)}</span>` : ""}`;
+          go.disabled = !v.ready;
+        };
+        const session = this.session(about, render);
+
+        el.addEventListener("click", (e) => {
+          const act = e.target.closest("[data-act]");
+          if (e.target === el || (act && act.dataset.act === "close")) return close(null);
+          if (act && act.dataset.act === "choose") return close({ quality: "choose" });
+          if (act && act.dataset.act === "go") return close({ ...session.answer(), always: !!(el.querySelector(".dxa-always input") || {}).checked });
+          const c = e.target.closest(".dxa-chip");
+          if (!c) return;
+          session.pick(c.dataset.row, c.dataset.val);
+          render();
+        });
+        // Left and right along a row, up and down between rows. True when it was for the panel
+        // (keyNav asks first: it hears the keyboard, or the TV's remote, before the panel does)
+        el._key = (e) => {
+          const move = /^Arrow/.test(e.key);
+          if (!move && e.key !== "Escape") return false;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (!move) { close(null); return true; }
+          const rows = [...el.querySelectorAll(".dxe-head, .dxa-chips, .dxe-foot")].map((r) => [...r.querySelectorAll("button:not(:disabled), input")]).filter((r) => r.length);
+          const at = rows.findIndex((r) => r.includes(document.activeElement));
+          const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+          const here = document.activeElement;
+          let next;
+          if (at < 0) next = go.disabled ? rows[Math.min(1, rows.length - 1)][0] : go;
+          else if (side) next = rows[at][Math.min(rows[at].length - 1, Math.max(0, rows[at].indexOf(here) + side))];
+          else {
+            const down = e.key === "ArrowDown";
+            // (a row of many languages wraps: the line above or below first, within it)
+            const box = here.getBoundingClientRect();
+            const lines = rows[at].map((b) => [b, b.getBoundingClientRect()]).filter(([, r]) => (down ? r.top >= box.bottom - 2 : r.bottom <= box.top + 2));
+            const edge = lines.length && (down ? Math.min(...lines.map(([, r]) => r.top)) : Math.max(...lines.map(([, r]) => r.top)));
+            const line = lines.filter(([, r]) => Math.abs(r.top - edge) < 4);
+            const middle = (r) => Math.abs(r.left + r.width / 2 - box.left - box.width / 2);
+            if (line.length) next = line.sort((a, b) => middle(a[1]) - middle(b[1]))[0][0];
+            else {
+              const row = rows[Math.min(rows.length - 1, Math.max(0, at + (down ? 1 : -1)))];
+              next = row === rows[at] ? here : row.find((b) => b.matches(".is-on, .dxa-go")) || row[0];
+            }
+          }
+          next.focus({ preventScroll: true });
+          next.scrollIntoView({ block: "nearest" });
+          return true;
+        };
+        for (const kind of ["keydown", "keyup", "keypress"]) el.addEventListener(kind, (e) => {
+          e.stopPropagation();
+          if (e.type === "keydown") el._key(e);
+        });
+
+        this.el = el;
+        document.body.append(el);
+        render();
+        // (Play has the keyboard as soon as there's something to play)
+        const focus = setInterval(() => {
+          if (this.el !== el || (document.activeElement && el.contains(document.activeElement))) { clearInterval(focus); return; }
+          if (!go.disabled) go.focus();
+        }, 150);
+        const tick = () => (live() ? session.tick() : close(null));
+        timer = setInterval(tick, 400);
+        session.start();
+        tick();
+      });
+    },
+
+    // What it will play, and where its subtitles come from
+    result(choice, want, voice, st, usable) {
+      if (!choice) {
+        if (!st.settled) return { title: "Looking for streams…", detail: "" };
+        if (!usable) return { title: "No stream is ready to play", detail: "Your addons found nothing for it, or only downloads your debrid service hasn't done yet." };
+        return { title: `Nothing with ${want.audio === "vo" ? "the original" : playLang.name(want.audio)} voices`, detail: `Try other voices${st.quality ? "" : ", or Cancel to see every stream"}.` };
+      }
+      const d = choice.d;
+      const facts = [quickPlay.quality(d), streamRows.size(d.size), !d.instant && d.seeds >= 0 ? `${d.seeds} seeders` : ""].filter(Boolean).join(" · ");
+      let subs = "";
+      if (want.subs) {
+        const name = playLang.name(want.subs);
+        const likely = streamChoice.fit(d, want) >= 2 && want.subs !== voice;
+        const n = st.addon.get(want.subs) || 0;
+        subs = d.subs.includes(want.subs) ? `${name} subtitles in the file`
+          : n ? `${name} subtitles ${likely ? "probably in the file, else " : ""}from your subtitle addons (${n})`
+          : likely ? `${name} subtitles probably in the file`
+          : st.addonDone ? `No ${name} subtitles found for it` : `Looking for ${name} subtitles…`;
+      }
+      return { title: facts, detail: subs };
+    },
+
+    ensureStyle() {
+      if (document.getElementById("dx-playsheet-style")) return;
+      const style = document.createElement("style");
+      style.id = "dx-playsheet-style";
+      style.textContent = `
+  .dxa-sheet { width: 38rem; }
+  .dxa-body { overflow-y: auto; padding: 0 1.4rem; }
+  .dxa-label { margin: .7rem 0 .5rem; color: rgba(255,255,255,.55); font: 700 .78rem Inter, system-ui, sans-serif !important; }
+  .dxa-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: 2px; }
+  .dxa-chip { display: inline-flex; align-items: baseline; gap: .45rem; height: 2.5rem; padding: 0 1rem; line-height: 2.4rem; border: 1.5px solid rgba(255,255,255,.16); border-radius: 999px; background: rgba(255,255,255,.05); color: #fff; font: 600 .88rem/2.35rem Inter, system-ui, sans-serif !important; cursor: pointer; }
+  .dxa-chip small { color: rgba(255,255,255,.5); font: 600 .72rem Inter, system-ui, sans-serif !important; }
+  .dxa-chip:hover { background: rgba(255,255,255,.12); }
+  .dxa-chip.is-on { background: #fff; border-color: #fff; color: #111; }
+  .dxa-chip.is-on small { color: rgba(0,0,0,.55); }
+  .dxa-sheet button:focus-visible { outline: 2px solid var(--dx-focus, #fff) !important; outline-offset: 2px; }
+  .dxa-wait { color: rgba(255,255,255,.5); font: 500 .82rem Inter, system-ui, sans-serif !important; }
+  .dxa-pick { min-height: 4.1rem; margin: 1.1rem 1.4rem 0; padding: .75rem .95rem; border-radius: .6rem; background: rgba(255,255,255,.05); }
+  .dxa-pick b { display: block; font: 700 .92rem/1.4 Inter, system-ui, sans-serif !important; }
+  .dxa-pick span { display: block; color: rgba(255,255,255,.65); font: 500 .82rem/1.45 Inter, system-ui, sans-serif !important; }
+  .dxa-go { padding: 0 1.5rem; }
+  .dx-tv .dxa-modal { background: rgba(0,0,0,.82); backdrop-filter: none; }
+  .dx-tv .dxa-sheet { width: 48rem; }
+  .dx-tv .dxa-sheet button:focus { outline: 4px solid var(--dx-focus, #fff) !important; outline-offset: 4px; }
+  .dx-tv .dxa-sheet .dxa-chip, .dx-tv .dxa-sheet .dxe-btn { height: 3rem; font-size: 1.1rem !important; line-height: 2.85rem !important; }
+  .dx-tv .dxa-chip small, .dx-tv .dxa-label, .dx-tv .dxa-pick span { font-size: 1rem !important; }
+  .dx-tv .dxa-pick b { font-size: 1.15rem !important; }
+  .dx-tv .dxa-chips { gap: .9rem; padding: 10px; }
+  .dx-tv .dxa-body { padding-bottom: 6px; }
+  .dxa-go svg { width: 1.05rem; height: 1.05rem; }
+  .dxa-always { display: inline-flex; align-items: center; gap: .45rem; margin-right: .5rem; color: rgba(255,255,255,.7); font: 500 .82rem Inter, system-ui, sans-serif !important; cursor: pointer; }
+  .dxa-always input { -webkit-appearance: checkbox; appearance: auto; position: static; width: 1rem; height: 1rem; margin: 0; opacity: 1; accent-color: var(--dx-accent, #e50914); }
+  .dxq-lang:not([data-dx-native]) { height: 3rem; margin-bottom: 1rem; display: inline-flex; align-items: center; gap: .55rem; padding: 0 1.25rem 0 1rem; border-radius: 999px; background: rgba(42,42,48,.65); border: 1.5px solid rgba(255,255,255,.25); color: #fff; font: 600 .92rem Inter, system-ui, sans-serif !important; cursor: pointer; }
+  .dxq-lang:not([data-dx-native]):hover, .dxq-lang:not([data-dx-native]):focus-visible { background: rgba(255,255,255,.16); border-color: #fff; }
+  .dxq-lang:not([data-dx-native]) svg { width: 1.3rem; height: 1.3rem; }`;
+      document.head.append(style);
     },
   };
 
@@ -16563,26 +17371,32 @@
       return !!(server && server.settings && server.settings.type === "Ready");
     },
 
-    pick(items, quality, torrents) {
-      const usable = items.filter((x) => x.d.source !== "CAM" && !x.d.pending && (torrents || !x.torrent) && /^https?:/.test(x.st.url || "https:"));
+    pick(items, quality, torrents, want = null) {
+      const usable = items.filter((x) => (!want || streamChoice.fit(x.d, want) >= 0) && x.d.source !== "CAM" && !x.d.pending && (torrents || !x.torrent) && /^https?:/.test(x.st.url || "https:"));
       if (!usable.length) return null;
       if (quality === "small") {
         const ready = usable.filter((x) => !x.torrent);
         let pool = ready.length ? ready : usable;
         const sharp = pool.filter((x) => x.d.res >= 720);
         if (sharp.length) pool = sharp;
+        // (the right voices and subtitles before the last few megabytes)
+        if (want) {
+          const top = Math.max(...pool.map((x) => streamChoice.fit(x.d, want)));
+          pool = pool.filter((x) => streamChoice.fit(x.d, want) === top);
+        }
         const sized = pool.filter((x) => x.d.size > 0);
         if (sized.length) return sized.sort((a, b) => a.d.size - b.d.size || streamChoice.rank(b.d) - streamChoice.rank(a.d))[0];
         return pool.sort((a, b) => a.d.res - b.d.res)[0];
       }
-      const choice = streamChoice.choose(usable, null, { limit: streamChoice.limit(quality === "best" ? 0 : quality), fallback: "best", torrents });
+      const choice = streamChoice.choose(usable, null, { limit: streamChoice.limit(quality === "best" ? 0 : quality), fallback: "best", torrents, want });
       return choice && choice.item;
     },
 
     // The viewer's subtitle language from Stremio's settings, and English: up to three files
-    async subtitlesFor(type, videoId, own) {
+    async subtitlesFor(type, videoId, own, first = "", file = "") {
       const ctx = await core().getState("ctx").catch(() => null);
-      const want = [String((ctx && ctx.profile && ctx.profile.settings && ctx.profile.settings.subtitlesLanguage) || "eng"), "eng"].filter((v, i, a) => v && a.indexOf(v) === i);
+      const want = [String((ctx && ctx.profile && ctx.profile.settings && ctx.profile.settings.subtitlesLanguage) || "eng"), "eng"].map((l) => trackChoice.code(l) || l).filter((v, i, a) => v !== first && a.indexOf(v) === i);
+      if (first) want.unshift(first);
       const found = [...(own || [])];
       const addons = await this.addonsFor("subtitles", type, videoId);
       const lists = await Promise.all(addons.map(async (addon) => {
@@ -16592,8 +17406,12 @@
       }));
       found.push(...lists.flat());
       const out = [];
+      // the ones made for this release first (their timing follows it), and none of the forced ones
+      const release = (x) => String((x && (x.movieReleaseName || x.subtitleFileName || x.title)) || "");
+      const near = new Map(found.map((x) => [x, trackChoice.sameRelease(file, release(x))]));
+      if (file) found.sort((a, b) => near.get(b) - near.get(a));
       for (const lang of want) {
-        const same = found.filter((s) => s && /^https?:/.test(s.url || "") && String(s.lang || "").toLowerCase().startsWith(lang.slice(0, 2)));
+        const same = found.filter((s) => !/forc/i.test(release(s))).filter((s) => s && /^https?:/.test(s.url || "") && trackChoice.code(s.lang) === lang);
         out.push(...same.slice(0, lang === want[0] ? 2 : 1).map((s) => ({ lang: String(s.lang || lang), url: s.url })));
       }
       return out.slice(0, 3);
@@ -16635,7 +17453,7 @@
     },
 
     // Everything the app (or the phone) needs to save one stream: { spec } or { error }
-    async spec(type, metaId, videoId, quality, chosen) {
+    async spec(type, metaId, videoId, quality, chosen, want = null) {
       const { meta, transport } = await this.meta(type, metaId);
       const torrents = await this.torrentsOk();
       let item = chosen || null;
@@ -16648,19 +17466,19 @@
         if (!items.length) return { error: "None of your addons has a stream for it." };
         let problem = "";
         for (let tries = 0; tries < 3 && !item; tries++) {
-          const next = this.pick(items, quality, torrents);
+          const next = this.pick(items, quality, torrents, want);
           if (!next) break;
           problem = await this.check(next.st);
           if (problem) items = items.filter((x) => x !== next);
           else item = next;
         }
-        if (!item) return { error: problem || (torrents ? "No stream is ready to download yet (the ones there need your debrid service to fetch them first)." : IN_TV ? "No debrid or direct stream for it: torrents can't be downloaded here." : "No debrid or direct stream for it: torrents need dx.bi's streaming server.") };
+        if (!item) return { error: problem || (want && this.pick(items, quality, torrents) ? `No ${want.audio === "vo" ? "stream with the original voices" : `${playLang.name(want.audio)} stream`} is ready to download.` : torrents ? "No stream is ready to download yet (the ones there need your debrid service to fetch them first)." : IN_TV ? "No debrid or direct stream for it: torrents can't be downloaded here." : "No debrid or direct stream for it: torrents need dx.bi's streaming server.") };
       }
       const st = item.st;
       if (!st.url && !(st.infoHash && torrents)) return { error: IN_TV ? "Torrents can't be downloaded here. Pick a debrid or direct stream." : "Torrents need dx.bi's streaming server, which isn't running." };
       const video = (meta.videos || []).find((v) => v.id === videoId);
       const episode = video && video.season != null ? `S${video.season} E${video.episode}${video.title || video.name ? ` · ${video.title || video.name}` : ""}` : "";
-      const subtitles = await this.subtitlesFor(type, videoId, st.subtitles).catch(() => []);
+      const subtitles = await this.subtitlesFor(type, videoId, st.subtitles, (want && want.subs) || "", (st.behaviorHints && st.behaviorHints.filename) || "").catch(() => []);
       const server = await core().getState("streaming_server").catch(() => null);
       const serverUrl = (server && server.selected && server.selected.transportUrl) || "http://127.0.0.1:11470";
       return {
@@ -16688,7 +17506,7 @@
 
     // ---- Adding --------------------------------------------------------------------------------
 
-    async add(type, metaId, videoIds, quality) {
+    async add(type, metaId, videoIds, quality, want = null) {
       const api = this.api;
       if (!api) return;
       const todo = videoIds.filter((v) => { const x = this.entry(metaId, v); return !x || x.state === "failed"; });
@@ -16698,7 +17516,7 @@
       for (let i = 0; i < todo.length; i++) {
         if (todo.length > 1) this.toast(`Finding streams… ${i + 1} of ${todo.length}`, 0);
         else this.toast("Finding the stream…", 0);
-        const r = await this.spec(type, metaId, todo[i], quality).catch((err) => ({ error: String((err && err.message) || err) }));
+        const r = await this.spec(type, metaId, todo[i], quality, null, want).catch((err) => ({ error: String((err && err.message) || err) }));
         if (r.spec) {
           const res = await api.add(r.spec).catch(() => ({ ok: false, error: "The app didn't take it." }));
           if (res && res.ok) added++;
@@ -16768,7 +17586,22 @@
     },
 
     async download(type, metaId, videoIds, title, detail) {
-      const quality = await this.chooseQuality(title, detail, videoIds.length === 1);
+      const saved = this.prefs && this.prefs.quality !== "ask" ? this.prefs.quality : "";
+      let quality = saved;
+      if (IN_TV || !playLang.on) quality = await this.chooseQuality(title, detail, videoIds.length === 1);
+      else if (!saved || playLang.mustAsk(type, metaId)) {
+        const streams = this.streams(type, videoIds[0]).then((items) => ({ items, settled: true }));
+        const answer = await playSheet.open({
+          verb: "Download", title, detail, type, id: metaId, videoId: videoIds[0], load: () => streams,
+          options: { torrents: await this.torrentsOk() }, quality: saved || "1080", canChoose: videoIds.length === 1,
+        });
+        if (!answer) return;
+        quality = answer.quality;
+        if (quality !== "choose") {
+          playLang.remember(metaId, answer);
+          if (answer.always) this.savePrefs({ quality });
+        }
+      }
       if (!quality) return;
       if (quality === "choose") {
         this.picking = videoIds[0];
@@ -16777,7 +17610,7 @@
         scheduleSync();
         return;
       }
-      this.add(type, metaId, videoIds, quality);
+      this.add(type, metaId, videoIds, quality, await playLang.wanted(type, metaId));
     },
 
     savePrefs(changes) {
@@ -17444,6 +18277,7 @@
 
   // The last streams the phone app was shown (api.phone.streams), for api.phone.play
   let phoneStreams = null;
+  let phoneSheet = null; // the languages panel it has open (api.phone.langOpen)
   const api = {
     settings,
     // (dx.bi TV and the phone apps write what their own player did here, so it's in Report a problem)
@@ -17469,8 +18303,9 @@
       // "2160", "1080", "720", "small"), picked straight from the addons as the computer does, in
       // the shape the player hand-off has. { stream } or { error }
       async download(type, metaId, videoId, quality) {
-        const r = await downloads.spec(type, metaId, videoId || metaId, quality || "best");
-        return this.downloadAnswer(r, type, metaId, videoId || metaId);
+        const want = await playLang.wanted(type, metaId);
+        const r = await downloads.spec(type, metaId, videoId || metaId, quality || "best", null, want);
+        return this.downloadAnswer(r, type, metaId, videoId || metaId, want);
       },
       // One stream from phone.streams' list, to download (a torrent: the app's engine fetches it)
       async downloadOption(index) {
@@ -17484,11 +18319,12 @@
         if (!type || !metaId) return { error: "Couldn't tell which title that's for. Try again." };
         let addon = null;
         for (const g of (state && Array.isArray(state.streams) ? state.streams : [])) if (g && g.content && Array.isArray(g.content.content) && g.content.content.includes(item.st)) addon = g.addon;
-        const r = await downloads.spec(type, metaId, videoId, "best", { ...item, addon });
-        return this.downloadAnswer(r, type, metaId, videoId);
+        const want = await playLang.wanted(type, metaId);
+        const r = await downloads.spec(type, metaId, videoId, "best", { ...item, addon }, want);
+        return this.downloadAnswer(r, type, metaId, videoId, want);
       },
       // downloads.spec's answer in the shape the phone's player hand-off has: { stream } or { error }
-      downloadAnswer(r, type, metaId, videoId) {
+      downloadAnswer(r, type, metaId, videoId, want = null) {
         if (!r.spec) return { error: r.error || "Couldn't find a stream to download." };
         const s = r.spec;
         return {
@@ -17502,7 +18338,8 @@
               name: s.filename,
             } : null,
             headers: s.headers,
-            subtitles: s.subtitles.map((x, i) => ({ url: x.url, lang: x.lang, label: x.lang, start: i === 0 })),
+            subtitles: s.subtitles.map((x, i) => ({ url: x.url, lang: x.lang, label: x.lang, start: i === 0 && (!want || trackChoice.code(x.lang) === want.subs) })),
+            languages: want ? playLang.tracks(want, { title: s.filename }) : null,
             title: s.name || "dx.bi",
             subtitle: s.episode,
             background: s.background,
@@ -17983,15 +18820,15 @@
           // (not links to another page, an addon's "see this title" entries: the player can't play them)
           .filter((x) => x.st && x.st.deepLinks && x.st.deepLinks.player && !x.st.ytId && (x.st.url || x.st.infoHash || !x.st.externalUrl))
           .map((x) => ({ ...x, torrent: !!x.st.infoHash && !x.st.url, hint: watchParty.streamHints(x.st), d: describeStream(String(x.st.name || ""), `${x.st.name || ""}\n${x.st.description || x.st.title || ""}`) }));
-        const [server, library] = await Promise.all([
-          core().getState("streaming_server").catch(() => null),
+        // (asked now, so the panel knows the original language by the time Play is pressed)
+        if (metaId && playLang.on) playLang.original(state.selected.metaPath.type, metaId);
+        const [options, library, want] = await Promise.all([
+          quickPlay.options(),
           this.libraryStreams(state, items).catch(() => []),
+          metaId ? playLang.wanted(state.selected.metaPath.type, metaId) : null,
         ]);
-        const options = {
-          limit: streamChoice.limit(settings.quickPlayQuality),
-          fallback: settings.quickPlayFallback,
-          torrents: !!(server && server.settings && server.settings.type === "Ready") || (IN_TV && settings.tvTorrents),
-        };
+        options.want = want;
+        options.torrents = quickPlay.torrents(items, options.torrents);
         const choice = items.length ? streamChoice.choose(items, metaId ? quickPlay.memory(metaId) : null, options) : null;
         phoneStreams = { items, options, library, state };
         // (settled: the title's details are in and no addon is still answering)
@@ -18013,6 +18850,35 @@
             ...x.d,
           })), ...library.map(({ library: _files, ...item }) => item)],
         };
+      },
+      // The panel Play and Download open (playSheet), drawn by the app: voices, subtitles, and the
+      // quality to download. langUse: does it ask for this title, and what plays when it doesn't.
+      // langOpen starts one, langView reads it again (after a tap: its row and value), langDone keeps the answer
+      langUse(type, id) {
+        const choice = playLang.choice(id);
+        return { on: playLang.on, ask: playLang.mustAsk(type, id), say: choice ? playLang.say(choice) : "" };
+      },
+      async langOpen(type, id, videoId, quality = "") {
+        const video = { type, id, videoId: videoId || id };
+        const found = quality ? downloads.streams(type, video.videoId).then((items) => ({ items, settled: true })) : null;
+        const options = quality ? { torrents: await downloads.torrentsOk() } : await quickPlay.options();
+        phoneSheet = playSheet.session({ ...video, quality, options, memory: quality ? null : quickPlay.memory(id), load: () => found || quickPlay.read(video) });
+        phoneSheet.start();
+        return this.langView();
+      },
+      async langView(row, value) {
+        const sheet = phoneSheet;
+        if (!sheet) return null;
+        if (row) sheet.pick(row, value);
+        else await sheet.tick();
+        return sheet.view();
+      },
+      langDone(id) {
+        if (!phoneSheet) return null;
+        const answer = phoneSheet.answer();
+        phoneSheet = null;
+        playLang.remember(id, answer);
+        return answer;
       },
       // Playing one of those: like Just press Play, the next best are kept in case it won't play.
       // A library file: its stream from the library addon, played as this episode (so its progress
@@ -18074,6 +18940,8 @@
     closeParty: () => watchParty.closePanel(),
     findStream: (media, stillWanted) => watchParty.findStream(media, stillWanted),
     quickPlayNext: () => quickPlay.next(),
+    playerLanguages: (type, id, videoId, stream) => playLang.player(type, id, videoId, stream),
+    nextInLanguage: (type, id, videoId, stream) => quickPlay.nextLink(type, id, videoId, stream),
     saveYear: () => { stats.flush(); if (!stats.data) stats.load(); statsPanel.saveYear(); },
     lite,
     streamHints: (stream) => watchParty.streamHints(stream),

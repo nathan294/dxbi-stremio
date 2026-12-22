@@ -61,6 +61,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.notdxbi.dxbi.tv.phone.StreamOption
 import com.notdxbi.dxbi.tv.phone.StreamChoices
 import androidx.compose.ui.platform.LocalConfiguration
@@ -85,6 +87,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import com.notdxbi.dxbi.tv.Phone
 import com.notdxbi.dxbi.tv.phone.AddonFiles
 import com.notdxbi.dxbi.tv.phone.Details
+import com.notdxbi.dxbi.tv.phone.LanguageUse
 import com.notdxbi.dxbi.tv.phone.Load
 import com.notdxbi.dxbi.tv.phone.Review
 import com.notdxbi.dxbi.tv.phone.Reviews
@@ -125,6 +128,10 @@ fun DetailScreen(stremio: Stremio, type: String, id: String, preview: Title?, pl
     var waitingFor by remember { mutableStateOf<String?>(null) }
     // the streams are open to pick one to download ("Choose the source myself")
     var downloadMode by remember { mutableStateOf(false) }
+    // dx.bi's voices and subtitles panel: open for this film or episode, and what plays without it
+    var languagesFor by rememberSaveable(type, id) { mutableStateOf<String?>(null) }
+    var languageUse by remember(type, id) { mutableStateOf<LanguageUse?>(null) }
+    val scope = rememberCoroutineScope()
     val downloader = rememberDownloader(stremio)
     val saved by com.notdxbi.dxbi.tv.Downloads.items.collectAsState()
     fun savedOf(videoId: String) = saved.firstOrNull { it.metaId == id && it.videoId == videoId }
@@ -148,6 +155,7 @@ fun DetailScreen(stremio: Stremio, type: String, id: String, preview: Title?, pl
     }
     // dx.bi's reading of them, again as more addons answer
     LaunchedEffect(details) { if (details?.videoId != null) choices = stremio.streams() }
+    LaunchedEffect(type, id, details?.state) { languageUse = stremio.languageUse(type, id) }
     // the episode picked shows in its season (back from the player, the page picks the next one
     // when the last was finished: dxbi-engine.js afterPlaying)
     LaunchedEffect(details?.videoId) {
@@ -170,12 +178,32 @@ fun DetailScreen(stremio: Stremio, type: String, id: String, preview: Title?, pl
         stremio.play(option, target)
     }
 
-    fun start(videoId: String?) {
+    /** The streams, where dx.bi's pick plays by itself (Just press Play) or one is chosen */
+    fun showStreams(target: String?) {
+        waitingFor = target
+        if (wide) paneStreams = true else sheet = true
+    }
+
+    /** [ask]: the voices and subtitles again, even when this title's are known */
+    fun start(videoId: String?, ask: Boolean = false) {
         val target = videoId ?: details?.videoId ?: id
         if (episodic && videoId != null && videoId != details?.videoId) stremio.open(type, id, videoId)
         downloadMode = false
-        waitingFor = target
-        if (wide) paneStreams = true else sheet = true
+        scope.launch {
+            // (a film asks each time, a series once)
+            if (ask || stremio.languageUse(type, id).ask) languagesFor = target else showStreams(target)
+        }
+    }
+
+    /** The panel answered: the release it showed plays */
+    fun playChosen(target: String) {
+        scope.launch {
+            languageUse = stremio.languageUse(type, id)
+            val c = stremio.streams()?.also { choices = it }
+            val pick = c?.takeIf { it.videoId == target }?.picked
+            languagesFor = null
+            if (pick != null) play(pick) else showStreams(null)
+        }
     }
 
     // the stream list for one episode (or the film), where a tap downloads instead of playing
@@ -228,6 +256,17 @@ fun DetailScreen(stremio: Stremio, type: String, id: String, preview: Title?, pl
         item {
             Header(title, details, onSearch, onPlay = { start(details?.let { nextVideo(it)?.id }) }) {
                 if (!episodic) FilmDownload(savedOf(id), downloader.busy) { downloadVideos(listOf(id), "Film") }
+                languageUse?.takeIf { it.on && !it.ask && it.say.isNotEmpty() }?.let { use ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(6.dp)).clickable { start(details?.let { nextVideo(it)?.id }, ask = true) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Voices and subtitles", color = Dx.Muted, style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.width(10.dp))
+                        Text(use.say, color = Dx.Text, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Change", tint = Dx.Muted)
+                    }
+                }
             }
         }
         reviews?.scores?.takeIf { it.isNotEmpty() }?.let { scores -> item { ScoreBadges(scores) } }
@@ -330,6 +369,15 @@ fun DetailScreen(stremio: Stremio, type: String, id: String, preview: Title?, pl
             )
             if (!wide) CastButton(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.5f * (1f - barAlpha))))
         }
+    }
+
+    languagesFor?.let { target ->
+        LanguageSheet(
+            stremio, type, id, target, title.name, details?.videos?.firstOrNull { it.id == target }?.let { episodeLabel(it) },
+            onList = { languagesFor = null; showStreams(null) },
+            onDismiss = { languagesFor = null },
+            onGo = { _, _ -> playChosen(target) },
+        )
     }
 
     if (sheet && !wide) {
