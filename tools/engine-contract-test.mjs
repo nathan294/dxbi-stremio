@@ -273,3 +273,23 @@ assert.match(tv, /note\(`player closed at /, "dxbi-tv.js notes how the native pl
 // Stremio's "window.cast api not available" (every Android start) isn't counted as an error
 assert.match(plugin, /window\\\.cast api not available/, "the plugin skips Stremio's Chromecast notice in recent errors");
 console.log("PASS the native player's outcome reaches Report a problem");
+
+// Home's rows past the first ones, and those of an addon installed later, get asked for (the screens
+// only ask once, for the first 30)
+{
+  const asked = [];
+  const run = vm.runInNewContext(`${engine.slice(engine.indexOf("  const ROWS = 8;"), engine.indexOf("  // Stremio's own page sets window.onCoreEvent"))}
+    const push = () => {}; const ops = { loadRange: async ({ start, end }) => { asked.push([start, end]); } };
+    ({ fillHome, open: (on) => { homeOpen = on; } })`, { asked, console });
+  const rows = (...types) => ({ catalogs: types.map((type) => ({ content: type ? { type } : null })) });
+  run.fillHome(rows(null, null));
+  assert.equal(asked.length, 0, "not before Home is loaded");
+  run.open(true);
+  run.fillHome(rows("Ready", "Err", null, null));
+  run.fillHome(rows("Ready", ...Array(20).fill(null)));
+  run.fillHome(rows("Ready", "Ready"));
+  run.fillHome(rows(...Array(8).fill("Loading"), null));
+  run.fillHome(null);
+  assert.deepEqual(JSON.parse(JSON.stringify(asked)), [[2, 4], [1, 9]], "the next few, one lot at a time");
+  console.log("PASS Home's later rows load too");
+}

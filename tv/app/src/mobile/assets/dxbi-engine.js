@@ -219,11 +219,26 @@
     due.set(field, setTimeout(async () => {
       due.delete(field);
       try {
-        send({ type: "state", field, data: view(field, await core().getState(field)) });
+        const state = await core().getState(field);
+        send({ type: "state", field, data: view(field, state) });
+        if (field === "board") fillHome(state);
       } catch (err) {
         console.warn("[dx.bi engine] state failed", field, err);
       }
     }, 150));
+  }
+
+  // Home's rows are only fetched once asked for, and the screens ask for the first ones as Home loads.
+  // The rest are asked for here, a few at a time: rows further down, and those of an addon installed
+  // since. Without it they stayed grey placeholders for good
+  const ROWS = 8;
+  let homeOpen = false;
+  function fillHome(state) {
+    const rows = (state && state.catalogs) || [];
+    const start = rows.findIndex((c) => !c.content);
+    if (!homeOpen || start < 0 || rows.filter((c) => c.content && c.content.type === "Loading").length >= ROWS) return;
+    ops.loadRange({ field: "board", start, end: Math.min(start + ROWS, rows.length) })
+      .then(() => push("board"), (err) => console.warn("[dx.bi engine] Home's rows", err));
   }
 
   // Stremio's own page sets window.onCoreEvent after this runs: keep its handler and hear the events too
@@ -258,6 +273,7 @@
     async get({ field }) { return view(field, await core().getState(field)); },
     // A model loaded straight into the core: the page itself doesn't move
     async load({ field, model, args }) {
+      if (field === "board") homeOpen = false; // (until its first rows are asked for)
       await core().dispatch({ action: "Load", args: args === undefined ? { model } : { model, args } }, field);
       push(field);
     },
@@ -266,6 +282,7 @@
     // Home's and Search's rows are only fetched once asked for
     async loadRange({ field, start, end }) {
       await core().dispatch({ action: "CatalogsWithExtra", args: { action: "LoadRange", args: { start, end } } }, field);
+      if (field === "board") homeOpen = true;
     },
     // My List: the title open in details, added or removed (Stremio wants the whole item to add it)
     async library({ add }) {

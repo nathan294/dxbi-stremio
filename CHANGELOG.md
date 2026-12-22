@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.39.2
+
+- **Phones: no more rows that never load on Home.** Rows from an addon added while the app was open, and rows past the 30th, stayed grey placeholders for good (they worked in Discover). They now load by themselves, a few at a time.
+
 ## 2.39.1
 
 - **Streams are searched once.** The streams found for a film or episode are kept for ten minutes: go back by mistake and open it again, and the voices and subtitles panel is filled in at once. Play then starts the very release the panel showed, and Download uses the same list, instead of both searching a second time. If a link has gone in the meantime, the addons are asked again.
