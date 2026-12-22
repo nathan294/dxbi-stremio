@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.39.1
+
+- **Android phones: ratings on posters.** Home, Discover, Search and Library show the small IMDb rating the TV already had, from your addons' data (Cinemeta fills any gaps). Anime gets its Kitsu or AniList score, and posters that already print a rating are left alone. Settings → Ratings on posters switches it off.
+
 ## 2.39.0
 
 - **Choose the voices and subtitles when you press Play or Download**, on Android phones, TVs and computers. The panel lists the languages your addons really have for that title, with the original one marked (VO), then picks the best release for your choice and starts the right audio and subtitle tracks. A film asks each time with your last answer ready, a series asks once and keeps it for the next episodes. Settings → Language and subtitles can also always use VOSTFR, or go back to any language.

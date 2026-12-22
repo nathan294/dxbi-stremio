@@ -56,6 +56,9 @@ data class Title(
     }
 }
 
+/** The rating on a poster: IMDb's, or for anime Kitsu's or AniList's ([label] says which) */
+data class PosterScore(val label: String, val value: String)
+
 enum class Load { None, Loading, Ready, Err }
 
 private fun load(o: JSONObject, key: String = "state") = when (o.optString(key)) {

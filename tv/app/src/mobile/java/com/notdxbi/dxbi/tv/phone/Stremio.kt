@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Stremio as the phone app's screens see it: what to show (kept current, and remembered between
@@ -430,6 +431,26 @@ class Stremio(context: Context, val engine: Engine, private val scope: Coroutine
         refreshExtras()
     }
 
+    // Ratings on posters, kept for this launch so a poster scrolled back to has its rating at once
+    private val scores = ConcurrentHashMap<String, PosterScore>()
+
+    /** Goes up when Ratings on posters is switched, so the posters on screen look again */
+    val scoresTurn = MutableStateFlow(0)
+
+    fun knownScore(t: Title): PosterScore? = scores["${t.type}:${t.id}"]
+
+    /** The rating for a title's poster, or null (none known, switched off, or the poster already prints one) */
+    suspend fun score(t: Title): PosterScore? {
+        knownScore(t)?.let { return it }
+        // (Home opens on its last rows, before the page that knows the ratings is up)
+        ready.first { it }
+        val turn = scoresTurn.value
+        val answer = dx("phone.score", t.type, t.id, t.poster ?: "") as? JSONObject ?: return null
+        val score = PosterScore(answer.optString("label"), answer.optString("value"))
+        if (turn == scoresTurn.value) scores["${t.type}:${t.id}"] = score
+        return score
+    }
+
     /** A title's scores and reviews (dx.bi's Reviews: MDBList, Wikidata, Wikipedia, TMDB with the keys set) */
     suspend fun reviews(type: String, id: String): Reviews? =
         (engine.runCatching { call("dx", JSONObject().put("method", "phone.reviews").put("args", JSONArray().put(type).put(id)), 40_000) }.getOrNull() as? JSONObject)?.let(Reviews::from)
@@ -454,6 +475,10 @@ class Stremio(context: Context, val engine: Engine, private val scope: Coroutine
 
     suspend fun saveSetting(key: String, value: Any?) {
         ask("saveSetting", JSONObject().put("key", key).put("value", value ?: JSONObject.NULL))
+        if (key == "ratings") {
+            scores.clear()
+            scoresTurn.value++
+        }
         refreshExtras()
     }
 

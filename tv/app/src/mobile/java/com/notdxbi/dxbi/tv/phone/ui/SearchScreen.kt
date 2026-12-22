@@ -162,7 +162,10 @@ fun PosterGrid(items: List<Title>, loading: Boolean, header: String? = null, onE
     ) {
         header?.let { item(span = { GridItemSpan(maxLineSpan) }) { Text(it, style = MaterialTheme.typography.titleMedium, color = Dx.Text, modifier = Modifier.padding(vertical = 6.dp)) } }
         items(items, key = { "${it.type}:${it.id}" }) { t ->
-            Art(t.art, t.name, Modifier.fillMaxWidth().aspectRatio(2f / 3f).clickable { onOpen(t) })
+            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clickable { onOpen(t) }) {
+                Art(t.art, t.name, Modifier.fillMaxSize())
+                ScoreBadge(t, Modifier.align(Alignment.TopStart))
+            }
         }
         if (loading) item(span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Dx.Accent, modifier = Modifier.size(24.dp), strokeWidth = 2.dp) }
